@@ -11,8 +11,15 @@ input_img = cv2.imread('IMG_20260203_202104015_MFNR.jpg')
 if input_img is None:
     print("Error: Could not load input_image.jpg")
 else:
-    # Create SIFT detector
-    sift = cv2.SIFT_create()
+    # Create SIFT detector optimized for DSLR images
+    # DSLR images have high resolution and quality, so we can extract more features
+    sift = cv2.SIFT_create(
+        nfeatures=500,              # Unlimited features (DSLR images have lots of detail)
+        nOctaveLayers=3,          # Standard pyramid layers for good scale invariance
+        contrastThreshold=0.06,   # Lower than default to capture more features (DSLR has good contrast)
+        edgeThreshold=12,         # Higher to include more edge features (DSLR has sharp edges)
+        sigma=1.6                 # Standard Gaussian sigma
+    )
     
     # Detect keypoints and compute descriptors for input image
     keypoints_input, descriptors_input = sift.detectAndCompute(input_img, None)
