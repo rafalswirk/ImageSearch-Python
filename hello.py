@@ -47,8 +47,16 @@ else:
                                   matches[:50], None, 
                                   flags=cv2.DrawMatchesFlags_NOT_DRAW_SINGLE_POINTS)
     
+    # Resize image to 800px width with proportional height
+    target_width = 800
+    height, width = img_matches.shape[:2]
+    aspect_ratio = height / width
+    target_height = int(target_width * aspect_ratio)
+    
+    img_matches_resized = cv2.resize(img_matches, (target_width, target_height))
+    
     # Display the result
-    cv2.imshow('Feature Matches', img_matches)
+    cv2.imshow('Feature Matches', img_matches_resized)
     
     # Wait for a key press (0 means wait indefinitely)
     cv2.waitKey(0)
