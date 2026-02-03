@@ -1,65 +1,184 @@
 import cv2
+import os
+import glob
 
-# Load two images
-img1 = cv2.imread('demo.jpg')
-img2 = cv2.imread('demo2.jpg')
+# Load input image
+input_img = cv2.imread('demo.jpg')
 
-# Check if images were loaded successfully
-if img1 is None:
-    print("Error: Could not load demo.jpg")
-elif img2 is None:
-    print("Error: Could not load demo2.jpg")
+# Check if input image was loaded successfully
+if input_img is None:
+    print("Error: Could not load input_image.jpg")
 else:
     # Create SIFT detector
     sift = cv2.SIFT_create()
     
-    # Detect keypoints and compute descriptors for both images
-    keypoints1, descriptors1 = sift.detectAndCompute(img1, None)
-    keypoints2, descriptors2 = sift.detectAndCompute(img2, None)
+    # Detect keypoints and compute descriptors for input image
+    keypoints_input, descriptors_input = sift.detectAndCompute(input_img, None)
     
-    print(f"Keypoints in image 1: {len(keypoints1)}")
-    print(f"Keypoints in image 2: {len(keypoints2)}")
+    print(f"Input image keypoints: {len(keypoints_input)}")
+    print(f"\nComparing input_image.jpg with all images in 'data' directory...")
+    print("=" * 70)
     
-    # Create BFMatcher (Brute Force Matcher)
-    bf = cv2.BFMatcher(cv2.NORM_L2, crossCheck=True)
+    # Get all image files from data directory
+    data_dir = 'data'
+    image_extensions = ['*.jpg', '*.jpeg', '*.png', '*.bmp']
+    image_files = []
     
-    # Match descriptors
-    matches = bf.match(descriptors1, descriptors2)
+    for ext in image_extensions:
+        image_files.extend(glob.glob(os.path.join(data_dir, ext)))
+        image_files.extend(glob.glob(os.path.join(data_dir, ext.upper())))
     
-    # Sort matches by distance (best matches first)
-    matches = sorted(matches, key=lambda x: x.distance)
-    
-    print(f"Number of matches found: {len(matches)}")
-    
-    # Determine if images match based on number of good matches
-    # A match is considered good if there are enough matches (threshold)
-    MATCH_THRESHOLD = 10
-    
-    if len(matches) >= MATCH_THRESHOLD:
-        print("\n✓ IMAGES MATCHED!")
-        print(f"Found {len(matches)} matching features (threshold: {MATCH_THRESHOLD})")
+    if not image_files:
+        print(f"No images found in '{data_dir}' directory")
     else:
-        print("\n✗ IMAGES DO NOT MATCH")
-        print(f"Only {len(matches)} matches found (threshold: {MATCH_THRESHOLD})")
-    
-    # Draw top matches
-    img_matches = cv2.drawMatches(img1, keypoints1, img2, keypoints2, 
-                                  matches[:50], None, 
-                                  flags=cv2.DrawMatchesFlags_NOT_DRAW_SINGLE_POINTS)
-    
-    # Resize image to 800px width with proportional height
-    target_width = 800
-    height, width = img_matches.shape[:2]
-    aspect_ratio = height / width
-    target_height = int(target_width * aspect_ratio)
-    
-    img_matches_resized = cv2.resize(img_matches, (target_width, target_height))
-    
-    # Display the result
-    cv2.imshow('Feature Matches', img_matches_resized)
-    
-    # Wait for a key press (0 means wait indefinitely)
-    cv2.waitKey(0)
-    
-    # Close all windows
-    cv2.destroyAllWindows()
+        # Match threshold as percentage (85% of input image keypoints)
+        MATCH_THRESHOLD_PERCENT = 25
+        match_threshold = int((MATCH_THRESHOLD_PERCENT / 100.0) * len(keypoints_input))
+        
+        print(f"Match threshold: {MATCH_THRESHOLD_PERCENT}% ({match_threshold} matches out of {len(keypoints_input)} input keypoints)\n")
+        print(f"Found {len(image_files)} image(s) to compare\n")
+        
+        # Create BFMatcher
+        bf = cv2.BFMatcher(cv2.NORM_L2, crossCheck=True)
+        
+        # Store results
+        results = []
+        total_images = len(image_files)
+        best_match_info = None  # Store only path and metadata
+        
+        # Compare with each image in data directory
+        for idx, img_path in enumerate(image_files, 1):
+            img_name = os.path.basename(img_path)
+            
+            # Show progress
+            print(f"\n[{idx}/{total_images}] Processing: {img_name}...")
+            
+            try:
+                data_img = cv2.imread(img_path)
+                
+                if data_img is None:
+                    print(f"  ✗ Error loading image")
+                    continue
+                
+                # Resize large images to speed up processing (max 1200px on longest side)
+                max_dimension = 1200
+                height, width = data_img.shape[:2]
+                if max(height, width) > max_dimension:
+                    scale = max_dimension / max(height, width)
+                    new_width = int(width * scale)
+                    new_height = int(height * scale)
+                    data_img = cv2.resize(data_img, (new_width, new_height))
+                    print(f"  Resized from {width}x{height} to {new_width}x{new_height}")
+                
+                # Detect keypoints and descriptors
+                print(f"  Detecting features...")
+                keypoints_data, descriptors_data = sift.detectAndCompute(data_img, None)
+                
+                # Match descriptors
+                if descriptors_data is not None and len(keypoints_data) > 0:
+                    print(f"  Matching {len(keypoints_data)} keypoints...")
+                    matches = bf.match(descriptors_input, descriptors_data)
+                    matches = sorted(matches, key=lambda x: x.distance)
+                    
+                    # Calculate match percentage
+                    match_percent = (len(matches) / len(keypoints_input)) * 100
+                    
+                    # Store result (without the full image to save memory)
+                    result = {
+                        'name': img_name,
+                        'path': img_path,
+                        'matches': len(matches),
+                        'match_percent': match_percent,
+                        'keypoints': len(keypoints_data)
+                    }
+                    results.append(result)
+                    
+                    # Keep track of best match - only store path, not the image
+                    if best_match_info is None or len(matches) > best_match_info['matches']:
+                        best_match_info = {
+                            'name': img_name,
+                            'path': img_path,
+                            'matches': len(matches),
+                            'match_percent': match_percent
+                        }
+                    
+                    # Print result
+                    match_status = "✓ MATCHED" if len(matches) >= match_threshold else "✗ NO MATCH"
+                    print(f"  Status: {match_status}")
+                    print(f"  Matches: {len(matches)} ({match_percent:.1f}%)")
+                    print(f"  Threshold: {match_threshold} ({MATCH_THRESHOLD_PERCENT}%)")
+                    print(f"  Keypoints: {len(keypoints_data)}")
+                else:
+                    print(f"  ✗ No keypoints detected")
+                    
+            except Exception as e:
+                print(f"  ✗ Error processing image: {str(e)}")
+                continue
+        
+        print("\n" + "=" * 70)
+        print("SUMMARY")
+        print("=" * 70)
+        
+        # Sort results by number of matches
+        results.sort(key=lambda x: x['matches'], reverse=True)
+        
+        if results and best_match_info:
+            print(f"\nBest match: {best_match_info['name']}")
+            print(f"Path: {best_match_info['path']}")
+            print(f"Matches: {best_match_info['matches']} ({best_match_info['match_percent']:.1f}%)")
+            
+            # Load the best match image for visualization
+            best_img = cv2.imread(best_match_info['path'])
+            
+            if best_img is not None:
+                # Resize for display if needed
+                max_dimension = 1200
+                height, width = best_img.shape[:2]
+                if max(height, width) > max_dimension:
+                    scale = max_dimension / max(height, width)
+                    new_width = int(width * scale)
+                    new_height = int(height * scale)
+                    best_img = cv2.resize(best_img, (new_width, new_height))
+                
+                if best_match_info['matches'] >= match_threshold:
+                    print("\n✓ MATCH FOUND - Showing feature matching visualization...")
+                    
+                    # Detect keypoints again for visualization
+                    keypoints_best, descriptors_best = sift.detectAndCompute(best_img, None)
+                    matches_best = bf.match(descriptors_input, descriptors_best)
+                    matches_best = sorted(matches_best, key=lambda x: x.distance)
+                    
+                    # Visualize best match
+                    img_matches = cv2.drawMatches(input_img, keypoints_input, 
+                                                best_img, keypoints_best, 
+                                                matches_best[:50], None, 
+                                                flags=cv2.DrawMatchesFlags_NOT_DRAW_SINGLE_POINTS)
+                
+                    # Resize to 800px width
+                    target_width = 800
+                    height, width = img_matches.shape[:2]
+                    aspect_ratio = height / width
+                    target_height = int(target_width * aspect_ratio)
+                    
+                    img_matches_resized = cv2.resize(img_matches, (target_width, target_height))
+                    
+                    # Display the result
+                    cv2.imshow(f'Best Match: {best_match_info["name"]}', img_matches_resized)
+                    cv2.waitKey(0)
+                    cv2.destroyAllWindows()
+                else:
+                    print(f"\n✗ Best match score ({best_match_info['match_percent']:.1f}%) is below threshold ({MATCH_THRESHOLD_PERCENT}%)")
+                    print("Showing best candidate anyway...")
+                    
+                    # Show the matched image even if below threshold
+                    target_width = 800
+                    height, width = best_img.shape[:2]
+                    aspect_ratio = height / width
+                    target_height = int(target_width * aspect_ratio)
+                    best_img_resized = cv2.resize(best_img, (target_width, target_height))
+                    
+                    cv2.imshow(f'Best Match (Below Threshold): {best_match_info["name"]}', best_img_resized)
+                    cv2.waitKey(0)
+                    cv2.destroyAllWindows()
+        else:
+            print("\nNo valid comparisons were made")
