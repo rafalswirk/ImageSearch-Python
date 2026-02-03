@@ -184,69 +184,101 @@ else:
                 continue
         
         print("\n" + "=" * 70)
-        print("SUMMARY")
+        print("SUMMARY - TOP 5 BEST MATCHES")
         print("=" * 70)
         
         # Sort results by number of matches
         results.sort(key=lambda x: x['matches'], reverse=True)
         
-        if results and best_match_info:
-            print(f"\nBest match: {best_match_info['name']}")
-            print(f"Path: {best_match_info['path']}")
-            print(f"Matches: {best_match_info['matches']} ({best_match_info['match_percent']:.1f}%)")
+        if results:
+            # Show top 5 matches
+            top_5 = results[:5]
             
-            # Load the best match image for visualization
-            best_img = cv2.imread(best_match_info['path'])
+            print(f"\nTop {len(top_5)} match(es):\n")
+            for i, match in enumerate(top_5, 1):
+                match_status = "✓" if match['matches'] >= match_threshold else "✗"
+                print(f"{i}. {match_status} {match['name']}")
+                print(f"   Path: {match['path']}")
+                print(f"   Matches: {match['matches']} ({match['match_percent']:.1f}%)")
+                print()
             
-            if best_img is not None:
-                # Resize for display if needed
-                max_dimension = 1200
-                height, width = best_img.shape[:2]
-                if max(height, width) > max_dimension:
-                    scale = max_dimension / max(height, width)
-                    new_width = int(width * scale)
-                    new_height = int(height * scale)
-                    best_img = cv2.resize(best_img, (new_width, new_height))
+            # Interactive viewer for top matches
+            print("\nControls:")
+            print("  Press 1-5: Jump to that match")
+            print("  Press N (or Right Arrow): Next match")
+            print("  Press P (or Left Arrow): Previous match")
+            print("  Press Q or ESC: Quit\n")
+            
+            current_idx = 0
+            
+            while True:
+                match_info = top_5[current_idx]
                 
-                if best_match_info['matches'] >= match_threshold:
-                    print("\n✓ MATCH FOUND - Showing feature matching visualization...")
-                    
-                    # Detect keypoints again for visualization
-                    keypoints_best, descriptors_best = sift.detectAndCompute(best_img, None)
-                    matches_best = bf.match(descriptors_input, descriptors_best)
-                    matches_best = sorted(matches_best, key=lambda x: x.distance)
-                    
-                    # Visualize best match
-                    img_matches = cv2.drawMatches(input_img, keypoints_input, 
-                                                best_img, keypoints_best, 
-                                                matches_best[:50], None, 
-                                                flags=cv2.DrawMatchesFlags_NOT_DRAW_SINGLE_POINTS)
+                print(f"\nShowing match #{current_idx + 1}/{len(top_5)}: {match_info['name']}")
                 
-                    # Resize to 800px width
-                    target_width = 800
-                    height, width = img_matches.shape[:2]
-                    aspect_ratio = height / width
-                    target_height = int(target_width * aspect_ratio)
+                # Load the match image for visualization
+                match_img = cv2.imread(match_info['path'])
+                
+                if match_img is not None:
+                    # Resize for display if needed
+                    max_dimension = 1200
+                    height, width = match_img.shape[:2]
+                    if max(height, width) > max_dimension:
+                        scale = max_dimension / max(height, width)
+                        new_width = int(width * scale)
+                        new_height = int(height * scale)
+                        match_img = cv2.resize(match_img, (new_width, new_height))
                     
-                    img_matches_resized = cv2.resize(img_matches, (target_width, target_height))
+                    if match_info['matches'] >= match_threshold:
+                        # Detect keypoints again for visualization
+                        keypoints_match, descriptors_match = sift.detectAndCompute(match_img, None)
+                        matches_vis = bf.match(descriptors_input, descriptors_match)
+                        matches_vis = sorted(matches_vis, key=lambda x: x.distance)
+                        
+                        # Visualize match
+                        img_matches = cv2.drawMatches(input_img, keypoints_input, 
+                                                    match_img, keypoints_match, 
+                                                    matches_vis[:50], None, 
+                                                    flags=cv2.DrawMatchesFlags_NOT_DRAW_SINGLE_POINTS)
                     
-                    # Display the result
-                    cv2.imshow(f'Best Match: {best_match_info["name"]}', img_matches_resized)
-                    cv2.waitKey(0)
+                        # Resize to 800px width
+                        target_width = 800
+                        height, width = img_matches.shape[:2]
+                        aspect_ratio = height / width
+                        target_height = int(target_width * aspect_ratio)
+                        
+                        img_matches_resized = cv2.resize(img_matches, (target_width, target_height))
+                        
+                        # Display the result
+                        cv2.imshow(f'Match #{current_idx + 1}: {match_info["name"]} ({match_info["match_percent"]:.1f}%)', img_matches_resized)
+                    else:
+                        # Show the matched image even if below threshold
+                        target_width = 800
+                        height, width = match_img.shape[:2]
+                        aspect_ratio = height / width
+                        target_height = int(target_width * aspect_ratio)
+                        match_img_resized = cv2.resize(match_img, (target_width, target_height))
+                        
+                        cv2.imshow(f'Match #{current_idx + 1} (Below Threshold): {match_info["name"]}', match_img_resized)
+                    
+                    # Wait for key press
+                    key = cv2.waitKey(0) & 0xFF
+                    
+                    # Handle navigation
+                    if key == ord('q') or key == ord('Q') or key == 27:  # Q or ESC
+                        break
+                    elif key == ord('n') or key == ord('N') or key == 83:  # N or Right Arrow
+                        current_idx = (current_idx + 1) % len(top_5)
+                    elif key == ord('p') or key == ord('P') or key == 81:  # P or Left Arrow
+                        current_idx = (current_idx - 1) % len(top_5)
+                    elif key >= ord('1') and key <= ord('5'):  # Numbers 1-5
+                        idx = key - ord('1')
+                        if idx < len(top_5):
+                            current_idx = idx
+                    
                     cv2.destroyAllWindows()
                 else:
-                    print(f"\n✗ Best match score ({best_match_info['match_percent']:.1f}%) is below threshold ({MATCH_THRESHOLD_PERCENT}%)")
-                    print("Showing best candidate anyway...")
-                    
-                    # Show the matched image even if below threshold
-                    target_width = 800
-                    height, width = best_img.shape[:2]
-                    aspect_ratio = height / width
-                    target_height = int(target_width * aspect_ratio)
-                    best_img_resized = cv2.resize(best_img, (target_width, target_height))
-                    
-                    cv2.imshow(f'Best Match (Below Threshold): {best_match_info["name"]}', best_img_resized)
-                    cv2.waitKey(0)
-                    cv2.destroyAllWindows()
+                    print(f"  ✗ Error loading image for visualization")
+                    break
         else:
             print("\nNo valid comparisons were made")
