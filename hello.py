@@ -1,9 +1,11 @@
 import cv2
 import os
 import glob
+import numpy as np
+import json
 
 # Load input image
-input_img = cv2.imread('demo.jpg')
+input_img = cv2.imread('IMG_20260203_202104015_MFNR.jpg')
 
 # Check if input image was loaded successfully
 if input_img is None:
@@ -28,11 +30,15 @@ else:
         image_files.extend(glob.glob(os.path.join(data_dir, ext)))
         image_files.extend(glob.glob(os.path.join(data_dir, ext.upper())))
     
+    # Remove duplicates (Windows is case-insensitive)
+    image_files = list(set(image_files))
+    image_files.sort()  # Sort for consistent order
+    
     if not image_files:
         print(f"No images found in '{data_dir}' directory")
     else:
         # Match threshold as percentage (85% of input image keypoints)
-        MATCH_THRESHOLD_PERCENT = 25
+        MATCH_THRESHOLD_PERCENT = 20
         match_threshold = int((MATCH_THRESHOLD_PERCENT / 100.0) * len(keypoints_input))
         
         print(f"Match threshold: {MATCH_THRESHOLD_PERCENT}% ({match_threshold} matches out of {len(keypoints_input)} input keypoints)\n")
@@ -54,25 +60,80 @@ else:
             print(f"\n[{idx}/{total_images}] Processing: {img_name}...")
             
             try:
-                data_img = cv2.imread(img_path)
+                # Generate feature file path (same name as image but with .json extension)
+                feature_file = os.path.splitext(img_path)[0] + '.json'
+                descriptor_file = os.path.splitext(img_path)[0] + '_desc.npy'
                 
-                if data_img is None:
-                    print(f"  ✗ Error loading image")
-                    continue
-                
-                # Resize large images to speed up processing (max 1200px on longest side)
-                max_dimension = 1200
-                height, width = data_img.shape[:2]
-                if max(height, width) > max_dimension:
-                    scale = max_dimension / max(height, width)
-                    new_width = int(width * scale)
-                    new_height = int(height * scale)
-                    data_img = cv2.resize(data_img, (new_width, new_height))
-                    print(f"  Resized from {width}x{height} to {new_width}x{new_height}")
-                
-                # Detect keypoints and descriptors
-                print(f"  Detecting features...")
-                keypoints_data, descriptors_data = sift.detectAndCompute(data_img, None)
+                # Check if cached features exist
+                if os.path.exists(feature_file) and os.path.exists(descriptor_file):
+                    print(f"  Loading cached features from {os.path.basename(feature_file)}...")
+                    
+                    # Load keypoints from JSON
+                    with open(feature_file, 'r') as f:
+                        feature_data = json.load(f)
+                    
+                    # Reconstruct keypoints
+                    keypoints_data = []
+                    for kp_data in feature_data['keypoints']:
+                        kp = cv2.KeyPoint(
+                            x=kp_data['pt'][0],
+                            y=kp_data['pt'][1],
+                            size=kp_data['size'],
+                            angle=kp_data['angle'],
+                            response=kp_data['response'],
+                            octave=kp_data['octave']
+                        )
+                        keypoints_data.append(kp)
+                    
+                    # Load descriptors
+                    descriptors_data = np.load(descriptor_file)
+                    
+                    print(f"  Loaded {len(keypoints_data)} cached keypoints")
+                else:
+                    print(f"  No cached features found, analyzing image...")
+                    
+                    data_img = cv2.imread(img_path)
+                    
+                    if data_img is None:
+                        print(f"  ✗ Error loading image")
+                        continue
+                    
+                    # Resize large images to speed up processing (max 1200px on longest side)
+                    max_dimension = 1200
+                    height, width = data_img.shape[:2]
+                    if max(height, width) > max_dimension:
+                        scale = max_dimension / max(height, width)
+                        new_width = int(width * scale)
+                        new_height = int(height * scale)
+                        data_img = cv2.resize(data_img, (new_width, new_height))
+                        print(f"  Resized from {width}x{height} to {new_width}x{new_height}")
+                    
+                    # Detect keypoints and descriptors
+                    print(f"  Detecting features...")
+                    keypoints_data, descriptors_data = sift.detectAndCompute(data_img, None)
+                    
+                    # Save features to cache
+                    if descriptors_data is not None and len(keypoints_data) > 0:
+                        feature_cache = {
+                            'image': img_name,
+                            'keypoint_count': len(keypoints_data),
+                            'keypoints': [
+                                {
+                                    'pt': [kp.pt[0], kp.pt[1]],
+                                    'size': kp.size,
+                                    'angle': kp.angle,
+                                    'response': kp.response,
+                                    'octave': kp.octave
+                                } for kp in keypoints_data
+                            ]
+                        }
+                        
+                        with open(feature_file, 'w') as f:
+                            json.dump(feature_cache, f, indent=2)
+                        
+                        np.save(descriptor_file, descriptors_data)
+                        
+                        print(f"  Saved features to {os.path.basename(feature_file)}")
                 
                 # Match descriptors
                 if descriptors_data is not None and len(keypoints_data) > 0:
