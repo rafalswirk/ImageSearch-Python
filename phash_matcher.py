@@ -2,10 +2,14 @@ import imagehash
 from PIL import Image
 import os
 import json
+import rawpy
+import io
 
 
 class PerceptualHashMatcher:
     """Image matcher using perceptual hashing - fast and robust for photos of prints."""
+    
+    RAW_EXTENSIONS = {'.dng', '.pef', '.nef', '.DNG', '.PEF', '.NEF'}
     
     def __init__(self, hash_size=16, threshold=15):
         """
@@ -18,6 +22,47 @@ class PerceptualHashMatcher:
         self.hash_size = hash_size
         self.threshold = threshold
     
+    def _load_image(self, image_path):
+        """
+        Load image, handling both regular images and RAW files.
+        
+        Args:
+            image_path: Path to the image
+            
+        Returns:
+            PIL.Image: Loaded image or None
+        """
+        ext = os.path.splitext(image_path)[1]
+        
+        # Handle RAW files by extracting embedded preview
+        if ext in self.RAW_EXTENSIONS:
+            try:
+                with rawpy.imread(image_path) as raw:
+                    # Try to extract the embedded JPEG preview (faster than processing RAW)
+                    try:
+                        thumb = raw.extract_thumb()
+                        if thumb.format == rawpy.ThumbFormat.JPEG:
+                            # Convert JPEG bytes to PIL Image
+                            img = Image.open(io.BytesIO(thumb.data))
+                            return img
+                    except:
+                        pass
+                    
+                    # Fallback: process RAW to RGB (slower but more reliable)
+                    rgb = raw.postprocess(use_camera_wb=True, half_size=True)
+                    img = Image.fromarray(rgb)
+                    return img
+            except Exception as e:
+                print(f"Error loading RAW file {image_path}: {e}")
+                return None
+        else:
+            # Regular image file
+            try:
+                return Image.open(image_path)
+            except Exception as e:
+                print(f"Error loading image {image_path}: {e}")
+                return None
+    
     def compute_hash(self, image_path):
         """
         Compute perceptual hash for an image.
@@ -29,7 +74,9 @@ class PerceptualHashMatcher:
             ImageHash: Perceptual hash object
         """
         try:
-            img = Image.open(image_path)
+            img = self._load_image(image_path)
+            if img is None:
+                return None
             return imagehash.phash(img, hash_size=self.hash_size)
         except Exception as e:
             print(f"Error computing hash for {image_path}: {e}")

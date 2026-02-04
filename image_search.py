@@ -27,7 +27,7 @@ def main():
     print("=" * 70)
     
     # Get all image files from data directory
-    image_extensions = ['*.jpg', '*.jpeg', '*.png', '*.bmp']
+    image_extensions = ['*.jpg', '*.jpeg', '*.png', '*.bmp', '*.dng', '*.pef', '*.nef']
     image_files = []
     
     for ext in image_extensions:
