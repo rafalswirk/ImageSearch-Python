@@ -158,3 +158,5 @@ data/
 *.bmp
 *.gif
 *.tiff
+
+sample_data/
