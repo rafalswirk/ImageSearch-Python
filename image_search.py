@@ -92,7 +92,7 @@ def main():
         results.sort(key=lambda x: x['matches'], reverse=True)
         
     else:  # phash
-        matcher = PerceptualHashMatcher(hash_size=16, threshold=15)
+        matcher = PerceptualHashMatcher(hash_size=32, threshold=25)
         
         # Process input image
         input_hash = matcher.process_image(INPUT_IMAGE, use_cache=True)
