@@ -61,8 +61,8 @@ def sample_images(reference_images, test_images):
 
 @pytest.fixture
 def phash_matcher():
-    """Provide a PerceptualHashMatcher instance with default settings."""
-    return PerceptualHashMatcher(hash_size=16, threshold=15)
+    """Provide a PerceptualHashMatcher instance with settings from image_search.py."""
+    return PerceptualHashMatcher(hash_size=32, threshold=25)
 
 
 @pytest.fixture

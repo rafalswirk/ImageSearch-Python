@@ -5,7 +5,7 @@ from sift_matcher import SiftMatcher
 from phash_matcher import PerceptualHashMatcher
 
 # Configuration
-INPUT_IMAGE = 'IMG_20260203_202151082_MFNR.jpg'
+INPUT_IMAGE = '1_ref.jpg'
 DATA_DIR = 'data'
 MATCHER_TYPE = 'phash'  # 'sift' or 'phash'
 THRESHOLD_PERCENT = 20
