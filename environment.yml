@@ -1,0 +1,15 @@
+name: image_search
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python>=3.8
+  - opencv>=4.8
+  - pillow>=12.0
+  - numpy>=2.0
+  - pytest
+  - pytest-cov
+  - pip
+  - pip:
+    - imagehash>=4.3
+    - rawpy>=0.26

@@ -1,8 +1,0 @@
-# Main project dependencies for image_search
-# For test dependencies, see requirements-test.txt
-
-opencv-python==4.13.0
-Pillow==12.1.0
-imagehash==4.3.2
-rawpy==0.26.0
-numpy==2.4.2
