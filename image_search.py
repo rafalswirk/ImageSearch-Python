@@ -1,8 +1,8 @@
 import cv2
 import os
-import glob
 from sift_matcher import SiftMatcher
 from phash_matcher import PerceptualHashMatcher
+from image_file_provider import ImageFileProvider
 
 # Configuration
 INPUT_IMAGE = '1_ref.jpg'
@@ -27,16 +27,7 @@ def main():
     print("=" * 70)
     
     # Get all image files from data directory
-    image_extensions = ['*.jpg', '*.jpeg', '*.png', '*.bmp', '*.dng', '*.pef', '*.nef']
-    image_files = []
-    
-    for ext in image_extensions:
-        image_files.extend(glob.glob(os.path.join(DATA_DIR, ext)))
-        image_files.extend(glob.glob(os.path.join(DATA_DIR, ext.upper())))
-    
-    # Remove duplicates (Windows is case-insensitive)
-    image_files = list(set(image_files))
-    image_files.sort()
+    image_files = ImageFileProvider(DATA_DIR).get_image_paths()
     
     if not image_files:
         print(f"No images found in '{DATA_DIR}' directory")
