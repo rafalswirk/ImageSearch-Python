@@ -4,9 +4,10 @@ import os
 import json
 import rawpy
 import io
+from matcher_interface import ImageMatcher
 
 
-class PerceptualHashMatcher:
+class PerceptualHashMatcher(ImageMatcher):
     """Image matcher using perceptual hashing - fast and robust for photos of prints."""
     
     RAW_EXTENSIONS = {'.dng', '.pef', '.nef', '.DNG', '.PEF', '.NEF'}
@@ -204,3 +205,37 @@ class PerceptualHashMatcher:
             if hash_obj is not None:
                 hashes[path] = hash_obj
         return hashes
+
+    def match(self, image_to_match, image_paths):
+        input_hash = self.process_image(image_to_match, use_cache=True)
+        if input_hash is None:
+            return {
+                'results': [],
+                'errors': [],
+                'error': 'Error: Could not compute hash for input image'
+            }
+
+        results = []
+        errors = []
+
+        for img_path in image_paths:
+            try:
+                img_hash = self.process_image(img_path, use_cache=True)
+
+                if img_hash is not None:
+                    distance = self.compare_hashes(input_hash, img_hash)
+                    score = self.calculate_match_score(distance)
+
+                    results.append({
+                        'name': os.path.basename(img_path),
+                        'path': img_path,
+                        'distance': distance,
+                        'score': score
+                    })
+            except Exception as e:
+                errors.append({'path': img_path, 'error': str(e)})
+
+        return {
+            'results': results,
+            'errors': errors
+        }

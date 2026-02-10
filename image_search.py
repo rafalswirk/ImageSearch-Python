@@ -1,5 +1,4 @@
 import cv2
-import os
 from sift_matcher import SiftMatcher
 from phash_matcher import PerceptualHashMatcher
 from image_file_provider import ImageFileProvider
@@ -37,92 +36,54 @@ def main():
     
     # Initialize matcher
     if MATCHER_TYPE == 'sift':
-        matcher = SiftMatcher(nfeatures=500, contrast_threshold=0.09, edge_threshold=9)
-        
-        # Process input image
-        keypoints_input, descriptors_input, _ = matcher.process_image(INPUT_IMAGE, use_cache=False)
-        
-        if descriptors_input is None:
-            print("Error: Could not extract features from input image")
-            return
-        
-        print(f"Input image keypoints: {len(keypoints_input)}")
-        match_threshold = int((THRESHOLD_PERCENT / 100.0) * len(keypoints_input))
-        print(f"Match threshold: {THRESHOLD_PERCENT}% ({match_threshold} matches)\n")
-        
-        results = []
-        
-        # Compare with each image
-        for idx, img_path in enumerate(image_files, 1):
-            img_name = os.path.basename(img_path)
-            print(f"[{idx}/{len(image_files)}] Processing: {img_name}...")
-            
-            try:
-                kp_data, desc_data, _ = matcher.process_image(img_path, use_cache=True)
-                
-                if desc_data is not None:
-                    matches = matcher.match_features(descriptors_input, desc_data)
-                    score = matcher.calculate_match_score(matches, len(keypoints_input))
-                    
-                    results.append({
-                        'name': img_name,
-                        'path': img_path,
-                        'matches': len(matches),
-                        'score': score,
-                        'keypoints': len(kp_data)
-                    })
-                    
-                    status = "✓ MATCHED" if len(matches) >= match_threshold else "✗ NO MATCH"
-                    print(f"  Status: {status}")
-                    print(f"  Matches: {len(matches)} ({score:.1f}%)")
-                    print(f"  Keypoints: {len(kp_data)}\n")
-            except Exception as e:
-                print(f"  ✗ Error: {e}\n")
-        
-        # Sort by matches
-        results.sort(key=lambda x: x['matches'], reverse=True)
-        
+        matcher = SiftMatcher(
+            nfeatures=500,
+            contrast_threshold=0.09,
+            edge_threshold=9,
+            match_threshold_percent=THRESHOLD_PERCENT
+        )
     else:  # phash
         matcher = PerceptualHashMatcher(hash_size=32, threshold=25)
-        
-        # Process input image
-        input_hash = matcher.process_image(INPUT_IMAGE, use_cache=True)
-        
-        if input_hash is None:
-            print("Error: Could not compute hash for input image")
-            return
-        
-        print(f"Input image hash computed\n")
-        
-        results = []
-        
-        # Compare with each image
-        for idx, img_path in enumerate(image_files, 1):
-            img_name = os.path.basename(img_path)
-            print(f"[{idx}/{len(image_files)}] Processing: {img_name}...")
-            
-            try:
-                img_hash = matcher.process_image(img_path, use_cache=True)
-                
-                if img_hash is not None:
-                    distance = matcher.compare_hashes(input_hash, img_hash)
-                    score = matcher.calculate_match_score(distance)
-                    
-                    results.append({
-                        'name': img_name,
-                        'path': img_path,
-                        'distance': distance,
-                        'score': score
-                    })
-                    
-                    status = "✓ MATCHED" if matcher.is_match(distance) else "✗ NO MATCH"
-                    print(f"  Status: {status}")
-                    print(f"  Distance: {distance}")
-                    print(f"  Score: {score:.1f}%\n")
-            except Exception as e:
-                print(f"  ✗ Error: {e}\n")
-        
-        # Sort by score
+
+    match_output = matcher.match(INPUT_IMAGE, image_files)
+    if match_output.get('error'):
+        print(match_output['error'])
+        return
+
+    results = match_output.get('results', [])
+    errors = match_output.get('errors', [])
+
+    if MATCHER_TYPE == 'sift':
+        keypoints_input = match_output.get('input_keypoints')
+        descriptors_input = match_output.get('input_descriptors')
+        match_threshold = match_output.get('match_threshold')
+
+        print(f"Input image keypoints: {len(keypoints_input)}")
+        print(f"Match threshold: {THRESHOLD_PERCENT}% ({match_threshold} matches)\n")
+
+        for idx, match in enumerate(results, 1):
+            print(f"[{idx}/{len(results)}] Processing: {match['name']}...")
+            status = "✓ MATCHED" if match['matches'] >= match_threshold else "✗ NO MATCH"
+            print(f"  Status: {status}")
+            print(f"  Matches: {match['matches']} ({match['score']:.1f}%)")
+            print(f"  Keypoints: {match['keypoints']}\n")
+
+    else:  # phash
+        print("Input image hash computed\n")
+
+        for idx, match in enumerate(results, 1):
+            print(f"[{idx}/{len(results)}] Processing: {match['name']}...")
+            status = "✓ MATCHED" if matcher.is_match(match['distance']) else "✗ NO MATCH"
+            print(f"  Status: {status}")
+            print(f"  Distance: {match['distance']}")
+            print(f"  Score: {match['score']:.1f}%\n")
+
+    for error_info in errors:
+        print(f"  ✗ Error: {error_info['error']} ({error_info['path']})\n")
+
+    if MATCHER_TYPE == 'sift':
+        results.sort(key=lambda x: x['matches'], reverse=True)
+    else:
         results.sort(key=lambda x: x['score'], reverse=True)
     
     # Display results
