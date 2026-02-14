@@ -5,6 +5,7 @@ import json
 import rawpy
 import io
 from matcher_interface import ImageMatcher
+from match_result import MatchResult, MatchOutput
 
 
 class PerceptualHashMatcher(ImageMatcher):
@@ -209,11 +210,14 @@ class PerceptualHashMatcher(ImageMatcher):
     def match(self, image_to_match, image_paths):
         input_hash = self.process_image(image_to_match, use_cache=True)
         if input_hash is None:
-            return {
-                'results': [],
-                'errors': [],
-                'error': 'Error: Could not compute hash for input image'
-            }
+            return MatchOutput(
+                results=[],
+                input_image=image_to_match,
+                matcher_type='phash',
+                total_compared=len(image_paths),
+                errors=[{'path': image_to_match, 'error': 'Could not compute hash for input image'}],
+                metadata={'hash_size': self.hash_size, 'threshold': self.threshold}
+            )
 
         results = []
         errors = []
@@ -226,16 +230,20 @@ class PerceptualHashMatcher(ImageMatcher):
                     distance = self.compare_hashes(input_hash, img_hash)
                     score = self.calculate_match_score(distance)
 
-                    results.append({
-                        'name': os.path.basename(img_path),
-                        'path': img_path,
-                        'distance': distance,
-                        'score': score
-                    })
+                    results.append(MatchResult(
+                        name=os.path.basename(img_path),
+                        path=img_path,
+                        score=score,
+                        details={'distance': distance}
+                    ))
             except Exception as e:
                 errors.append({'path': img_path, 'error': str(e)})
 
-        return {
-            'results': results,
-            'errors': errors
-        }
+        return MatchOutput(
+            results=results,
+            input_image=image_to_match,
+            matcher_type='phash',
+            total_compared=len(image_paths),
+            errors=errors,
+            metadata={'hash_size': self.hash_size, 'threshold': self.threshold}
+        )

@@ -3,6 +3,7 @@ import os
 import numpy as np
 import json
 from matcher_interface import ImageMatcher
+from match_result import MatchResult, MatchOutput
 
 
 class SiftMatcher(ImageMatcher):
@@ -143,14 +144,18 @@ class SiftMatcher(ImageMatcher):
         keypoints_input, descriptors_input, _ = self.process_image(image_to_match, use_cache=False)
 
         if descriptors_input is None:
-            return {
-                'results': [],
-                'errors': [],
-                'error': 'Error: Could not extract features from input image',
-                'input_keypoints': None,
-                'input_descriptors': None,
-                'match_threshold': None
-            }
+            return MatchOutput(
+                results=[],
+                input_image=image_to_match,
+                matcher_type='sift',
+                total_compared=len(image_paths),
+                errors=[{'path': image_to_match, 'error': 'Could not extract features from input image'}],
+                metadata={
+                    'input_keypoints': None,
+                    'input_descriptors': None,
+                    'match_threshold': None
+                }
+            )
 
         match_threshold = int((self.match_threshold_percent / 100.0) * len(keypoints_input))
         results = []
@@ -164,20 +169,28 @@ class SiftMatcher(ImageMatcher):
                     matches = self.match_features(descriptors_input, desc_data)
                     score = self.calculate_match_score(matches, len(keypoints_input))
 
-                    results.append({
-                        'name': os.path.basename(img_path),
-                        'path': img_path,
-                        'matches': len(matches),
-                        'score': score,
-                        'keypoints': len(kp_data)
-                    })
+                    results.append(MatchResult(
+                        name=os.path.basename(img_path),
+                        path=img_path,
+                        score=score,
+                        details={
+                            'matches': len(matches),
+                            'keypoints': len(kp_data)
+                        }
+                    ))
             except Exception as e:
                 errors.append({'path': img_path, 'error': str(e)})
 
-        return {
-            'results': results,
-            'errors': errors,
-            'input_keypoints': keypoints_input,
-            'input_descriptors': descriptors_input,
-            'match_threshold': match_threshold
-        }
+        return MatchOutput(
+            results=results,
+            input_image=image_to_match,
+            matcher_type='sift',
+            total_compared=len(image_paths),
+            errors=errors,
+            metadata={
+                'input_keypoints': keypoints_input,
+                'input_descriptors': descriptors_input,
+                'match_threshold': match_threshold,
+                'match_threshold_percent': self.match_threshold_percent
+            }
+        )
