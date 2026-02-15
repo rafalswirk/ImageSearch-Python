@@ -1,0 +1,76 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Python: Image Search (Default)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/image_search.py",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        },
+        {
+            "name": "Python: Image Search with Visualization",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/image_search.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--visualize",
+                "--matcher", "phash",
+                "--top-k", "3"
+            ],
+            "justMyCode": true
+        },
+        {
+            "name": "Python: Image Search without Visualization",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/image_search.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--no-visualize",
+                "--matcher", "phash",
+                "--top-k", "5"
+            ],
+            "justMyCode": true
+        },
+        {
+            "name": "Python: Image Search SIFT with Visualization",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/image_search.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--visualize",
+                "--matcher", "sift",
+                "--top-k", "3",
+                "--threshold", "20"
+            ],
+            "justMyCode": true
+        },
+        {
+            "name": "Python: Image Search Custom Input",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/image_search.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--input", "6_ref.jpg",
+                "--visualize",
+                "--matcher", "phash",
+                "--top-k", "5"
+            ],
+            "justMyCode": true
+        },
+        {
+            "name": "Python: Image Search Help",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/image_search.py",
+            "console": "integratedTerminal",
+            "args": ["--help"],
+            "justMyCode": true
+        }
+    ]
+}
