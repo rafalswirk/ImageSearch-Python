@@ -1,0 +1,21 @@
+{
+  "ground_truth_version": 1,
+  "test_cases": [
+    {
+      "id": "01",
+      "name": "Basic test dataset",
+      "query_images_dir": "sample_data/queries",
+      "search_library": "sample_data/library",
+      "matches": [
+        {
+          "query": "1.jpg",
+          "expected_matches": ["000001 (2).jpg"]
+        },
+        {
+          "query": "2.jpg",
+          "expected_matches": ["000007 (2).jpg"]
+        }
+      ]
+    }
+  ]
+}
