@@ -1,11 +1,13 @@
 import cv2
 import os
 import argparse
+import glob
 from sift_matcher import SiftMatcher
 from phash_matcher import PerceptualHashMatcher
 from image_file_provider import ImageFileProvider
 from output_formatter import OutputFormatter
 from image_visualizer import create_visualizer
+from cache_manager import CacheManager
 
 # Configuration
 INPUT_IMAGE = '1_ref.jpg'
@@ -70,6 +72,20 @@ def parse_arguments():
         help='Disable interactive visualization (default)'
     )
     
+    parser.add_argument(
+        '--cleanup-cache',
+        type=str,
+        choices=['phash', 'sift', 'both'],
+        default=None,
+        help='Clean up cached matching data (phash hash files, sift feature files) from data directory and exit'
+    )
+    
+    parser.add_argument(
+        '--cache-stats',
+        action='store_true',
+        help='Show cache statistics for data directory and exit'
+    )
+    
     return parser.parse_args()
 
 
@@ -77,13 +93,43 @@ def main():
     """Main entry point for image search application."""
     args = parse_arguments()
     
+    # Use arguments or fall back to config
+    data_dir = args.data_dir
+    matcher_type = args.matcher
+    
+    # Handle cache stats
+    if args.cache_stats:
+        print(f"📊 Cache Statistics for: {data_dir}\n")
+        try:
+            stats = CacheManager.get_cache_stats(data_dir)
+            print(f"   Total images: {stats['total_images']}")
+            print(f"   PHash cache files: {stats['phash_cache_files']}")
+            print(f"   SIFT keypoint cache files: {stats['sift_keypoint_cache_files']}")
+            print(f"   SIFT descriptor cache files: {stats['sift_desc_cache_files']}")
+            print(f"   Cache coverage: {stats['cache_coverage_percent']:.1f}%")
+        except Exception as e:
+            print(f"❌ Error getting cache stats: {e}")
+            return 1
+        return 0
+    
+    # Handle cache cleanup
+    if args.cleanup_cache:
+        print(f"🧹 Cleaning up {args.cleanup_cache} cache from: {data_dir}")
+        try:
+            CacheManager.remove_cache(data_dir, matcher_type=args.cleanup_cache)
+            print(f"✓ Cache cleanup completed!")
+        except Exception as e:
+            print(f"❌ Error cleaning up cache: {e}")
+            import traceback
+            traceback.print_exc()
+            return 1
+        return 0
+    
     # Determine visualization setting (--visualize takes precedence over --no-visualize)
     enable_visualization = args.visualize and not args.no_visualize
     
     # Use arguments or fall back to config
     input_image = args.input
-    data_dir = args.data_dir
-    matcher_type = args.matcher
     top_k = args.top_k
     threshold_percent = args.threshold
     

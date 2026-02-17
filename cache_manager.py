@@ -17,14 +17,15 @@ class CacheManager:
     
     @staticmethod
     def _get_image_files(directory: str) -> List[str]:
-        """Get all image files in a directory."""
+        """Get all image files in a directory recursively."""
         if not os.path.isdir(directory):
             raise ValueError(f"Directory not found: {directory}")
         
         images = []
-        for file in os.listdir(directory):
-            if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp', '.dng', '.nef', '.pef')):
-                images.append(os.path.join(directory, file))
+        for root, dirs, files in os.walk(directory):
+            for file in files:
+                if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp', '.dng', '.nef', '.pef')):
+                    images.append(os.path.join(root, file))
         
         return sorted(images)
     
