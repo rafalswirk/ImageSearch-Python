@@ -110,7 +110,7 @@ def main():
             match_threshold_percent=threshold_percent
         )
     else:  # phash
-        matcher = PerceptualHashMatcher(hash_size=32, threshold=25)
+        matcher = PerceptualHashMatcher(hash_size=10, threshold=12)
 
     # Perform matching
     match_output = matcher.match(input_image, image_files)
