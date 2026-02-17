@@ -1,8 +1,60 @@
-# Sweep Tool Cache Management Guide
+# Cache Management Guide
 
-The sweep tool now includes smart cache management to optimize parameter sweeps on large datasets.
+## Overview
 
-## Features
+The project provides multiple tools for cache management:
+
+1. **`image_search.py`** - Simple command-line tool for basic image queries and caching (recommended for most users)
+2. **`sweep_runner.py`** - Advanced parameter sweep testing with cache optimization
+
+Choose `image_search.py` for quick queries and `sweep_runner.py` for systematic parameter testing.
+
+## Using image_search.py (Recommended for Basic Use)
+
+The `image_search.py` tool provides simple cache management:
+
+### 1. Cache All Images (SQLite Backend)
+
+```bash
+python image_search.py \
+    --data-dir sample_data/library \
+    --cache-all \
+    --cache-backend sqlite \
+    --matcher phash
+```
+
+### 2. Query with Cached Results
+
+```bash
+python image_search.py \
+    --input sample_data/queries/1_ref.jpg \
+    --data-dir sample_data/library \
+    --cache-backend sqlite
+```
+
+### 3. View Cache Statistics
+
+```bash
+python image_search.py --cache-stats --cache-backend sqlite
+```
+
+### 4. Validate and Clean Cache
+
+```bash
+python image_search.py --cache-validate --cache-backend sqlite
+```
+
+### 5. Clear Cache
+
+```bash
+python image_search.py --cleanup-cache both --cache-backend sqlite
+```
+
+**See [IMAGE_SEARCH_GUIDE.md](IMAGE_SEARCH_GUIDE.md) for complete `image_search.py` documentation.**
+
+---
+
+## Using sweep_runner.py (Advanced Parameter Testing)
 
 ### 1. View Cache Statistics
 Check current cache status for the library directory:

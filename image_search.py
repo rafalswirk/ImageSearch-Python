@@ -8,6 +8,8 @@ from image_file_provider import ImageFileProvider
 from output_formatter import OutputFormatter
 from image_visualizer import create_visualizer
 from cache_manager import CacheManager
+from sqlite_cache import SQLiteCache
+import imagehash
 
 # Configuration
 INPUT_IMAGE = '1_ref.jpg'
@@ -15,6 +17,8 @@ DATA_DIR = 'data'
 MATCHER_TYPE = 'phash'  # 'sift' or 'phash'
 THRESHOLD_PERCENT = 20
 TOP_K = 5
+CACHE_BACKEND = 'json'  # 'json' or 'sqlite'
+CACHE_DB_PATH = 'image_cache.db'
 
 
 def parse_arguments():
@@ -86,7 +90,97 @@ def parse_arguments():
         help='Show cache statistics for data directory and exit'
     )
     
+    parser.add_argument(
+        '--cache-backend',
+        type=str,
+        choices=['json', 'sqlite'],
+        default=CACHE_BACKEND,
+        help='Cache backend to use (json=legacy, sqlite=new, faster)'
+    )
+    
+    parser.add_argument(
+        '--cache-db',
+        type=str,
+        default=CACHE_DB_PATH,
+        help='SQLite database path (for SQLite backend)'
+    )
+    
+    parser.add_argument(
+        '--cache-all',
+        action='store_true',
+        help='Cache all images in data directory and exit'
+    )
+    
+    parser.add_argument(
+        '--cache-validate',
+        action='store_true',
+        help='Validate and clean SQLite cache (removes stale/missing entries)'
+    )
+    
     return parser.parse_args()
+
+
+def _cache_with_json(image_files: list, matcher_type: str) -> int:
+    """Cache images using JSON backend."""
+    # Determine data directory from first image
+    if not image_files:
+        return 0
+    
+    data_dir = os.path.dirname(os.path.commonprefix(image_files))
+    
+    if matcher_type == 'phash':
+        return CacheManager.generate_phash_cache(data_dir, hash_size=16, threshold=15, verbose=True)
+    else:
+        return CacheManager.generate_sift_cache(data_dir, nfeatures=500, verbose=True)
+
+
+def _cache_with_sqlite(image_files: list, matcher_type: str, cache_db_path: str) -> int:
+    """Cache images using SQLite backend."""
+    sqlite_cache = SQLiteCache(db_path=cache_db_path)
+    cached_count = 0
+    
+    if matcher_type == 'phash':
+        matcher = PerceptualHashMatcher(hash_size=16, threshold=15)
+        for i, image_path in enumerate(image_files, 1):
+            try:
+                hash_obj = matcher.compute_hash(image_path)
+                if hash_obj:
+                    sqlite_cache.save_phash(image_path, 16, str(hash_obj))
+                    cached_count += 1
+                    if i % 50 == 0 or i == 1:
+                        print(f"   [{i}/{len(image_files)}] Cached {cached_count} images...")
+            except Exception as e:
+                print(f"   ⚠️  Error caching {os.path.basename(image_path)}: {e}")
+    else:
+        # SIFT caching
+        matcher = SiftMatcher(nfeatures=500)
+        for i, image_path in enumerate(image_files, 1):
+            try:
+                img = cv2.imread(image_path)
+                if img is None:
+                    continue
+                
+                kp, desc, _ = matcher.process_image(image_path, use_cache=False)
+                if desc is not None:
+                    import numpy as np
+                    kp_list = [
+                        {
+                            'pt': [float(k.pt[0]), float(k.pt[1])],
+                            'size': float(k.size),
+                            'angle': float(k.angle),
+                            'response': float(k.response),
+                            'octave': int(k.octave)
+                        }
+                        for k in kp
+                    ]
+                    sqlite_cache.save_sift(image_path, 500, 0.09, 9, kp_list, desc)
+                    cached_count += 1
+                    if i % 50 == 0 or i == 1:
+                        print(f"   [{i}/{len(image_files)}] Cached {cached_count} images...")
+            except Exception as e:
+                print(f"   ⚠️  Error caching {os.path.basename(image_path)}: {e}")
+    
+    return cached_count
 
 
 def main():
@@ -96,17 +190,79 @@ def main():
     # Use arguments or fall back to config
     data_dir = args.data_dir
     matcher_type = args.matcher
+    cache_backend = args.cache_backend
+    cache_db_path = args.cache_db
+    
+    # Handle cache validation (cleanup stale/missing entries)
+    if args.cache_validate:
+        if cache_backend == 'sqlite':
+            print(f"🔍 Validating SQLite cache: {cache_db_path}\n")
+            try:
+                sqlite_cache = SQLiteCache(db_path=cache_db_path)
+                
+                validation = sqlite_cache.validate_cache()
+                print(f"   Stale PHash entries removed: {validation['stale_phash_entries_removed']}")
+                print(f"   Stale SIFT entries removed: {validation['stale_sift_entries_removed']}")
+                
+                cleanup = sqlite_cache.cleanup_missing_files()
+                print(f"   Missing PHash entries removed: {cleanup['phash_entries_removed']}")
+                print(f"   Missing SIFT entries removed: {cleanup['sift_entries_removed']}")
+                
+                stats = sqlite_cache.get_stats()
+                print(f"\n✓ Cache validation complete")
+                print(f"   Remaining entries: {stats['total_entries']}")
+                print(f"   Database size: {stats['database_size_mb']:.3f} MB")
+            except Exception as e:
+                print(f"❌ Error validating cache: {e}")
+                return 1
+        else:
+            print("⚠️  Cache validation only supported for SQLite backend")
+        return 0
+    
+    # Handle cache building
+    if args.cache_all:
+        print(f"📦 Caching all images from: {data_dir}")
+        print(f"   Backend: {cache_backend}")
+        print(f"   Matcher: {matcher_type}\n")
+        
+        try:
+            image_files = ImageFileProvider(data_dir).get_image_paths()
+            if not image_files:
+                print(f"⚠️  No images found in '{data_dir}'")
+                return 0
+            
+            if cache_backend == 'sqlite':
+                cached = _cache_with_sqlite(image_files, matcher_type, cache_db_path)
+            else:
+                cached = _cache_with_json(image_files, matcher_type)
+            
+            print(f"✓ Caching complete: {cached}/{len(image_files)} images cached")
+        except Exception as e:
+            print(f"❌ Error caching images: {e}")
+            import traceback
+            traceback.print_exc()
+            return 1
+        return 0
     
     # Handle cache stats
     if args.cache_stats:
-        print(f"📊 Cache Statistics for: {data_dir}\n")
+        print(f"📊 Cache Statistics\n")
         try:
-            stats = CacheManager.get_cache_stats(data_dir)
-            print(f"   Total images: {stats['total_images']}")
-            print(f"   PHash cache files: {stats['phash_cache_files']}")
-            print(f"   SIFT keypoint cache files: {stats['sift_keypoint_cache_files']}")
-            print(f"   SIFT descriptor cache files: {stats['sift_desc_cache_files']}")
-            print(f"   Cache coverage: {stats['cache_coverage_percent']:.1f}%")
+            if cache_backend == 'sqlite':
+                sqlite_cache = SQLiteCache(db_path=cache_db_path)
+                stats = sqlite_cache.get_stats()
+                print(f"   PHash entries: {stats['phash_entries']}")
+                print(f"   SIFT entries: {stats['sift_entries']}")
+                print(f"   Total entries: {stats['total_entries']}")
+                print(f"   Database size: {stats['database_size_mb']:.3f} MB")
+                print(f"   Database path: {stats['database_path']}")
+            else:
+                stats = CacheManager.get_cache_stats(data_dir)
+                print(f"   Total images: {stats['total_images']}")
+                print(f"   PHash cache files: {stats['phash_cache_files']}")
+                print(f"   SIFT keypoint cache files: {stats['sift_keypoint_cache_files']}")
+                print(f"   SIFT descriptor cache files: {stats['sift_desc_cache_files']}")
+                print(f"   Cache coverage: {stats['cache_coverage_percent']:.1f}%")
         except Exception as e:
             print(f"❌ Error getting cache stats: {e}")
             return 1
