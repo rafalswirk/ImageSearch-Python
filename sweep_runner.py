@@ -13,9 +13,10 @@ import argparse
 import sys
 from pathlib import Path
 
-# Fix Unicode encoding on Windows
+# Fix Unicode encoding on Windows and enable unbuffered output
 import io
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
+sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', line_buffering=True)
 
 from parameter_sweep import ParameterSweep
 from ground_truth_utils import GroundTruthValidator

@@ -227,7 +227,9 @@ class ParameterSweep:
             search_library = self._resolve_path(test_case['search_library'])
             
             try:
+                print(f"  Loading library images from {search_library}...")
                 lib_images = self._get_library_images(search_library)
+                print(f"  Found {len(lib_images)} library images")
             except Exception as e:
                 print(f"❌ Error loading library images: {e}")
                 continue
@@ -237,7 +239,11 @@ class ParameterSweep:
             if self.top_k_queries is not None:
                 matches_to_process = test_case['matches'][:self.top_k_queries]
             
+            print(f"  Processing {len(matches_to_process)} queries...")
+            query_num = 0
+            
             for match_spec in matches_to_process:
+                query_num += 1
                 query_name = match_spec['query']
                 expected_matches = set(match_spec['expected_matches'])
                 
@@ -252,9 +258,11 @@ class ParameterSweep:
                     # For SIFT: disable all caching since parameters affect feature extraction
                     # For PHash: disable query caching, but library can use cache (threshold doesn't affect hash values)
                     use_lib_cache = (matcher_type == 'phash')
+                    print(f"    [{query_num}/{len(matches_to_process)}] Matching {query_name}...", end='', flush=True)
                     start_time = time.time()
                     match_output = matcher.match(query_path, [os.path.join(search_library, img) for img in lib_images], use_cache=use_lib_cache)
                     elapsed = time.time() - start_time
+                    print(f" {elapsed:.2f}s")
                     
                     # Extract matched image names
                     all_found_matches = [(os.path.basename(r.path), r.score) for r in match_output.results]
