@@ -207,8 +207,8 @@ class PerceptualHashMatcher(ImageMatcher):
                 hashes[path] = hash_obj
         return hashes
 
-    def match(self, image_to_match, image_paths):
-        input_hash = self.process_image(image_to_match, use_cache=True)
+    def match(self, image_to_match, image_paths, use_cache=True):
+        input_hash = self.process_image(image_to_match, use_cache=use_cache)
         if input_hash is None:
             return MatchOutput(
                 results=[],
@@ -224,7 +224,7 @@ class PerceptualHashMatcher(ImageMatcher):
 
         for img_path in image_paths:
             try:
-                img_hash = self.process_image(img_path, use_cache=True)
+                img_hash = self.process_image(img_path, use_cache=use_cache)
 
                 if img_hash is not None:
                     distance = self.compare_hashes(input_hash, img_hash)

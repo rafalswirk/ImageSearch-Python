@@ -228,7 +228,7 @@ class ParameterSweep:
                 
                 # Run matching
                 start_time = time.time()
-                match_output = matcher.match(query_path, [os.path.join(search_library, img) for img in lib_images])
+                match_output = matcher.match(query_path, [os.path.join(search_library, img) for img in lib_images], use_cache=False)
                 elapsed = time.time() - start_time
                 
                 # Extract matched image names

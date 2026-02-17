@@ -140,7 +140,7 @@ class SiftMatcher(ImageMatcher):
             flags=cv2.DrawMatchesFlags_NOT_DRAW_SINGLE_POINTS
         )
 
-    def match(self, image_to_match, image_paths):
+    def match(self, image_to_match, image_paths, use_cache=True):
         keypoints_input, descriptors_input, _ = self.process_image(image_to_match, use_cache=False)
 
         if descriptors_input is None:
@@ -163,7 +163,7 @@ class SiftMatcher(ImageMatcher):
 
         for img_path in image_paths:
             try:
-                kp_data, desc_data, _ = self.process_image(img_path, use_cache=True)
+                kp_data, desc_data, _ = self.process_image(img_path, use_cache=use_cache)
 
                 if desc_data is not None:
                     matches = self.match_features(descriptors_input, desc_data)
