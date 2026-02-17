@@ -121,7 +121,7 @@ class SweepReporter:
         
         html = self._generate_html(by_matcher)
         
-        with open(filepath, 'w') as f:
+        with open(filepath, 'w', encoding='utf-8') as f:
             f.write(html)
         
         print(f"✓ HTML report created: {filepath}")
@@ -129,92 +129,94 @@ class SweepReporter:
     
     def _generate_html(self, by_matcher: Dict[str, List[TestResult]]) -> str:
         """Generate HTML content."""
+        timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        
         html_parts = []
-        html_parts.append("""
+        html_parts.append(f"""
 <!DOCTYPE html>
 <html>
 <head>
     <meta charset="UTF-8">
     <title>Parameter Sweep Results</title>
     <style>
-        body {
+        body {{
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
             max-width: 1400px;
             margin: 0 auto;
             padding: 20px;
             background: #f5f5f5;
-        }
-        h1 {
+        }}
+        h1 {{
             color: #333;
             border-bottom: 3px solid #0066cc;
             padding-bottom: 10px;
-        }
-        h2 {
+        }}
+        h2 {{
             color: #0066cc;
             margin-top: 30px;
-        }
-        .summary {
+        }}
+        .summary {{
             background: white;
             padding: 20px;
             border-radius: 8px;
             margin: 20px 0;
             box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-        }
-        table {
+        }}
+        table {{
             width: 100%;
             border-collapse: collapse;
             background: white;
             box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             margin: 20px 0;
-        }
-        th {
+        }}
+        th {{
             background: #0066cc;
             color: white;
             padding: 12px;
             text-align: left;
             font-weight: 600;
-        }
-        td {
+        }}
+        td {{
             padding: 12px;
             border-bottom: 1px solid #ddd;
-        }
-        tr:hover {
+        }}
+        tr:hover {{
             background: #f9f9f9;
-        }
-        .metric-good { color: #28a745; font-weight: bold; }
-        .metric-ok { color: #ffc107; }
-        .metric-bad { color: #dc3545; }
-        .stats-grid {
+        }}
+        .metric-good {{ color: #28a745; font-weight: bold; }}
+        .metric-ok {{ color: #ffc107; }}
+        .metric-bad {{ color: #dc3545; }}
+        .stats-grid {{
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
             gap: 15px;
             margin: 15px 0;
-        }
-        .stat-box {
+        }}
+        .stat-box {{
             background: white;
             padding: 15px;
             border-radius: 6px;
             box-shadow: 0 1px 3px rgba(0,0,0,0.1);
             border-left: 4px solid #0066cc;
-        }
-        .stat-label {
+        }}
+        .stat-label {{
             font-size: 12px;
             color: #666;
             font-weight: 600;
             text-transform: uppercase;
-        }
-        .stat-value {
+        }}
+        .stat-value {{
             font-size: 24px;
             color: #333;
             font-weight: bold;
             margin-top: 5px;
-        }
+        }}
     </style>
 </head>
 <body>
     <h1>📊 Parameter Sweep Results</h1>
     <p>Generated: {timestamp}</p>
-""".format(timestamp=datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
+""")
         
         # Summary stats
         html_parts.append("<div class='summary'>")
