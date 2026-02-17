@@ -59,7 +59,7 @@ class TestResult:
 class ParameterSweep:
     """Main parameter sweep engine."""
     
-    def __init__(self, ground_truth_file: str, library_base_path: str = '', top_k: Optional[int] = 1):
+    def __init__(self, ground_truth_file: str, library_base_path: str = '', top_k: Optional[int] = 1, top_k_queries: Optional[int] = None):
         """
         Initialize parameter sweep.
         
@@ -67,10 +67,12 @@ class ParameterSweep:
             ground_truth_file: Path to ground truth JSON file
             library_base_path: Base path for library images (if relative paths in GT)
             top_k: Evaluate metrics on top-k results only (default: 1 for exact rank #1 match, None = all results)
+            top_k_queries: Limit number of test queries from ground truth (None = use all)
         """
         self.ground_truth_file = ground_truth_file
         self.library_base_path = library_base_path
         self.top_k = top_k
+        self.top_k_queries = top_k_queries
         self.ground_truth = self._load_ground_truth()
         self.results: List[TestResult] = []
         
@@ -131,13 +133,17 @@ class ParameterSweep:
         if thresholds is None:
             thresholds = [5, 10, 15, 20, 25]
         
+        total_combos = len(hash_sizes) * len(thresholds)
         print(f"\n{'='*60}")
-        print(f"PHash Sweep: {len(hash_sizes)} hash_sizes × {len(thresholds)} thresholds = {len(hash_sizes) * len(thresholds)} combinations")
+        print(f"PHash Sweep: {len(hash_sizes)} hash_sizes × {len(thresholds)} thresholds = {total_combos} combinations")
         print(f"{'='*60}")
         
+        combo_num = 0
         for hash_size in hash_sizes:
             for threshold in thresholds:
+                combo_num += 1
                 params = {'hash_size': hash_size, 'threshold': threshold}
+                print(f"\n[{combo_num}/{total_combos}] Testing: hash_size={hash_size}, threshold={threshold}")
                 self._run_parameter_tests('phash', params, use_cache)
         
         return self.results
@@ -192,21 +198,27 @@ class ParameterSweep:
     
     def _run_parameter_tests(self, matcher_type: str, parameters: Dict[str, Any], use_cache: bool):
         """Run tests for a single parameter combination."""
-        # Create matcher with parameters
-        if matcher_type == 'phash':
-            matcher = PerceptualHashMatcher(
-                hash_size=parameters['hash_size'],
-                threshold=parameters['threshold']
-            )
-        elif matcher_type == 'sift':
-            matcher = SiftMatcher(
-                nfeatures=parameters['nfeatures'],
-                contrast_threshold=parameters['contrast_threshold'],
-                edge_threshold=parameters['edge_threshold'],
-                match_threshold_percent=parameters['match_threshold_percent']
-            )
-        else:
-            raise ValueError(f"Unknown matcher type: {matcher_type}")
+        try:
+            # Create matcher with parameters
+            if matcher_type == 'phash':
+                matcher = PerceptualHashMatcher(
+                    hash_size=parameters['hash_size'],
+                    threshold=parameters['threshold']
+                )
+            elif matcher_type == 'sift':
+                matcher = SiftMatcher(
+                    nfeatures=parameters['nfeatures'],
+                    contrast_threshold=parameters['contrast_threshold'],
+                    edge_threshold=parameters['edge_threshold'],
+                    match_threshold_percent=parameters['match_threshold_percent']
+                )
+            else:
+                raise ValueError(f"Unknown matcher type: {matcher_type}")
+        except Exception as e:
+            print(f"❌ Error creating matcher: {e}")
+            import traceback
+            traceback.print_exc()
+            return
         
         # Test each test case
         for test_case in self.ground_truth['test_cases']:
@@ -214,9 +226,18 @@ class ParameterSweep:
             query_dir = self._resolve_path(test_case['query_images_dir'])
             search_library = self._resolve_path(test_case['search_library'])
             
-            lib_images = self._get_library_images(search_library)
+            try:
+                lib_images = self._get_library_images(search_library)
+            except Exception as e:
+                print(f"❌ Error loading library images: {e}")
+                continue
             
-            for match_spec in test_case['matches']:
+            # Limit number of queries if specified
+            matches_to_process = test_case['matches']
+            if self.top_k_queries is not None:
+                matches_to_process = test_case['matches'][:self.top_k_queries]
+            
+            for match_spec in matches_to_process:
                 query_name = match_spec['query']
                 expected_matches = set(match_spec['expected_matches'])
                 
@@ -226,48 +247,58 @@ class ParameterSweep:
                     print(f"⚠️  Query not found: {query_path}")
                     continue
                 
-                # Run matching
-                start_time = time.time()
-                match_output = matcher.match(query_path, [os.path.join(search_library, img) for img in lib_images], use_cache=False)
-                elapsed = time.time() - start_time
-                
-                # Extract matched image names
-                all_found_matches = [(os.path.basename(r.path), r.score) for r in match_output.results]
-                
-                # Filter to top-k if specified
-                if self.top_k is not None:
-                    top_k_matches = all_found_matches[:self.top_k]
-                    found_matches = {name: score for name, score in top_k_matches}
-                else:
-                    found_matches = {name: score for name, score in all_found_matches}
-                
-                # Calculate metrics
-                tp, fp, fn, tn = self._calculate_metrics(expected_matches, found_matches, lib_images)
-                precision, recall, f1 = self._calculate_scores(tp, fp, fn)
-                
-                result = TestResult(
-                    matcher_type=matcher_type,
-                    parameters=parameters,
-                    test_case_id=test_case_id,
-                    query_image=query_name,
-                    expected_matches=list(expected_matches),
-                    found_matches=list(found_matches.items()),
-                    true_positives=tp,
-                    false_positives=fp,
-                    false_negatives=fn,
-                    true_negatives=tn,
-                    precision=precision,
-                    recall=recall,
-                    f1_score=f1,
-                    execution_time=elapsed,
-                    top_k=self.top_k
-                )
-                
-                self.results.append(result)
-                
-                # Print progress
-                status = "✓" if f1 > 0.5 else "✗"
-                print(f"{status} [{test_case_id}] {query_name:<20} | Params: {self._format_params(parameters):<40} | F1: {f1:.3f}")
+                try:
+                    # Run matching
+                    # For SIFT: disable all caching since parameters affect feature extraction
+                    # For PHash: disable query caching, but library can use cache (threshold doesn't affect hash values)
+                    use_lib_cache = (matcher_type == 'phash')
+                    start_time = time.time()
+                    match_output = matcher.match(query_path, [os.path.join(search_library, img) for img in lib_images], use_cache=use_lib_cache)
+                    elapsed = time.time() - start_time
+                    
+                    # Extract matched image names
+                    all_found_matches = [(os.path.basename(r.path), r.score) for r in match_output.results]
+                    
+                    # Filter to top-k if specified
+                    if self.top_k is not None:
+                        top_k_matches = all_found_matches[:self.top_k]
+                        found_matches = {name: score for name, score in top_k_matches}
+                    else:
+                        found_matches = {name: score for name, score in all_found_matches}
+                    
+                    # Calculate metrics
+                    tp, fp, fn, tn = self._calculate_metrics(expected_matches, found_matches, lib_images)
+                    precision, recall, f1 = self._calculate_scores(tp, fp, fn)
+                    
+                    result = TestResult(
+                        matcher_type=matcher_type,
+                        parameters=parameters,
+                        test_case_id=test_case_id,
+                        query_image=query_name,
+                        expected_matches=list(expected_matches),
+                        found_matches=list(found_matches.items()),
+                        true_positives=tp,
+                        false_positives=fp,
+                        false_negatives=fn,
+                        true_negatives=tn,
+                        precision=precision,
+                        recall=recall,
+                        f1_score=f1,
+                        execution_time=elapsed,
+                        top_k=self.top_k
+                    )
+                    
+                    self.results.append(result)
+                    
+                    # Print progress
+                    status = "✓" if f1 > 0.5 else "✗"
+                    print(f"{status} [{test_case_id}] {query_name:<20} | Params: {self._format_params(parameters):<40} | F1: {f1:.3f}")
+                    
+                except Exception as e:
+                    print(f"❌ Error processing query {query_name}: {e}")
+                    import traceback
+                    traceback.print_exc()
+                    continue
     
     def _calculate_metrics(self, expected: set, found: dict, all_library: list) -> Tuple[int, int, int, int]:
         """

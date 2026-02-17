@@ -92,7 +92,7 @@ class PerceptualHashMatcher(ImageMatcher):
             hash_obj: ImageHash object
             base_path: Base file path (without extension)
         """
-        hash_file = base_path + '_phash.json'
+        hash_file = base_path + f'_phash_size{self.hash_size}.json'
         
         hash_data = {
             'hash': str(hash_obj),
@@ -114,7 +114,7 @@ class PerceptualHashMatcher(ImageMatcher):
         Returns:
             ImageHash or None
         """
-        hash_file = base_path + '_phash.json'
+        hash_file = base_path + f'_phash_size{self.hash_size}.json'
         
         if not os.path.exists(hash_file):
             return None
@@ -122,6 +122,10 @@ class PerceptualHashMatcher(ImageMatcher):
         try:
             with open(hash_file, 'r') as f:
                 hash_data = json.load(f)
+            
+            # Validate that the cached hash was computed with the same hash_size
+            if hash_data['hash_size'] != self.hash_size:
+                return None
             
             return imagehash.hex_to_hash(hash_data['hash'])
         except Exception:
