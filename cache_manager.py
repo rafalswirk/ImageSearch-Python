@@ -128,8 +128,9 @@ class CacheManager:
         for i, image_path in enumerate(images, 1):
             base_path = os.path.splitext(image_path)[0]
             
-            # Remove PHash cache files (pattern: _phash_size*.json)
+            # Remove PHash cache files (pattern: _phash_size*.json and _phash.json)
             if matcher_type in ['phash', 'both']:
+                # Remove newer format: _phash_size*.json
                 phash_files = glob.glob(base_path + '_phash_size*.json')
                 for cache_file in phash_files:
                     try:
@@ -138,6 +139,16 @@ class CacheManager:
                     except Exception as e:
                         if verbose:
                             print(f"   ⚠️  Error removing {cache_file}: {e}")
+                
+                # Remove legacy format: _phash.json
+                legacy_phash = base_path + '_phash.json'
+                if os.path.exists(legacy_phash):
+                    try:
+                        os.remove(legacy_phash)
+                        removed_count += 1
+                    except Exception as e:
+                        if verbose:
+                            print(f"   ⚠️  Error removing {legacy_phash}: {e}")
             
             # Remove SIFT cache files
             if matcher_type in ['sift', 'both']:
