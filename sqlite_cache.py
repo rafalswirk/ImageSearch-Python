@@ -249,6 +249,27 @@ class SQLiteCache:
             conn.commit()
             return cursor.rowcount
     
+    def get_phash_hash_sizes(self, image_path: str) -> List[int]:
+        """
+        Get all cached hash_sizes for a given image.
+        
+        Args:
+            image_path: Path to image
+            
+        Returns:
+            List of hash_sizes that have cached entries for this image
+        """
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute('''
+                SELECT hash_size 
+                FROM phash_cache 
+                WHERE image_path = ?
+            ''', (image_path,))
+            
+            rows = cursor.fetchall()
+            return [row[0] for row in rows]
+    
     # ==================== SIFT Methods ====================
     
     def get_sift(self, image_path: str, nfeatures: int, contrast_threshold: float, 

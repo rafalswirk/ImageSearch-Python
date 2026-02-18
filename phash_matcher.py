@@ -13,16 +13,18 @@ class PerceptualHashMatcher(ImageMatcher):
     
     RAW_EXTENSIONS = {'.dng', '.pef', '.nef', '.DNG', '.PEF', '.NEF'}
     
-    def __init__(self, hash_size=16, threshold=15):
+    def __init__(self, hash_size: int, threshold: int, sqlite_cache=None):
         """
         Initialize perceptual hash matcher.
         
         Args:
             hash_size: Size of the hash (larger = more precise, slower)
             threshold: Maximum hash distance to consider a match (lower = stricter)
+            sqlite_cache: Optional SQLiteCache instance for caching (default: None, uses JSON)
         """
         self.hash_size = hash_size
         self.threshold = threshold
+        self.sqlite_cache = sqlite_cache
     
     def _load_image(self, image_path):
         """
@@ -165,6 +167,48 @@ class PerceptualHashMatcher(ImageMatcher):
         """Check if distance indicates a match."""
         return distance <= self.threshold
     
+    def _validate_cache_hash_size(self, image_path):
+        """
+        Validate that cached hash_size matches current configuration.
+        Raises ValueError if mismatch is detected.
+        
+        Args:
+            image_path: Path to image
+            
+        Raises:
+            ValueError: If cached hash_size doesn't match current hash_size
+        """
+        if self.sqlite_cache is not None:
+            # Check SQLite cache
+            cached_sizes = self.sqlite_cache.get_phash_hash_sizes(image_path)
+            if cached_sizes:
+                mismatches = [size for size in cached_sizes if size != self.hash_size]
+                if mismatches:
+                    raise ValueError(
+                        f"Cache hash_size mismatch for '{image_path}': "
+                        f"cached={mismatches[0]}, configured={self.hash_size}. "
+                        f"Use --cache-all to rebuild cache with correct hash_size."
+                    )
+        else:
+            # Check JSON cache
+            base_path = os.path.splitext(image_path)[0]
+            import glob
+            cache_files = glob.glob(base_path + '_phash_size*.json')
+            for cache_file in cache_files:
+                # Extract hash_size from filename
+                try:
+                    with open(cache_file, 'r') as f:
+                        cached_data = json.load(f)
+                        cached_size = cached_data.get('hash_size')
+                        if cached_size and cached_size != self.hash_size:
+                            raise ValueError(
+                                f"Cache hash_size mismatch for '{image_path}': "
+                                f"cached={cached_size}, configured={self.hash_size}. "
+                                f"Use --cleanup-cache phash to remove old cache files."
+                            )
+                except:
+                    pass
+    
     def process_image(self, image_path, use_cache=True):
         """
         Process an image and return its hash.
@@ -175,21 +219,40 @@ class PerceptualHashMatcher(ImageMatcher):
             
         Returns:
             ImageHash or None
+            
+        Raises:
+            ValueError: If cached hash_size doesn't match current configuration
         """
-        base_path = os.path.splitext(image_path)[0]
+        # Validate cache hash_size before loading
+        if use_cache:
+            self._validate_cache_hash_size(image_path)
         
         # Try to load from cache
         if use_cache:
-            hash_obj = self.load_hash(base_path)
-            if hash_obj is not None:
-                return hash_obj
+            # Check SQLite cache first if available
+            if self.sqlite_cache is not None:
+                hash_string = self.sqlite_cache.get_phash(image_path, self.hash_size)
+                if hash_string is not None:
+                    return imagehash.hex_to_hash(hash_string)
+            else:
+                # Fall back to JSON cache
+                base_path = os.path.splitext(image_path)[0]
+                hash_obj = self.load_hash(base_path)
+                if hash_obj is not None:
+                    return hash_obj
         
         # Compute hash
         hash_obj = self.compute_hash(image_path)
         
         # Save to cache
         if use_cache and hash_obj is not None:
-            self.save_hash(hash_obj, base_path)
+            if self.sqlite_cache is not None:
+                # Save to SQLite cache
+                self.sqlite_cache.save_phash(image_path, self.hash_size, str(hash_obj))
+            else:
+                # Save to JSON cache
+                base_path = os.path.splitext(image_path)[0]
+                self.save_hash(hash_obj, base_path)
         
         return hash_obj
     

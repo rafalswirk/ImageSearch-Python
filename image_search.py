@@ -2,6 +2,7 @@ import cv2
 import os
 import argparse
 import glob
+import json
 from sift_matcher import SiftMatcher
 from phash_matcher import PerceptualHashMatcher
 from image_file_provider import ImageFileProvider
@@ -19,6 +20,46 @@ THRESHOLD_PERCENT = 20
 TOP_K = 5
 CACHE_BACKEND = 'json'  # 'json' or 'sqlite'
 CACHE_DB_PATH = 'image_cache.db'
+CONFIG_FILE = 'matcher_config.json'
+
+
+def load_config(config_file=CONFIG_FILE):
+    """
+    Load matcher configuration from JSON file.
+    
+    Args:
+        config_file: Path to config JSON file
+        
+    Returns:
+        dict: Configuration dictionary
+    """
+    try:
+        with open(config_file, 'r') as f:
+            return json.load(f)
+    except FileNotFoundError:
+        print(f"⚠️  Config file not found: {config_file}, using defaults")
+        return {
+            'phash': {'hash_size': 10, 'threshold': 12},
+            'sift': {
+                'nfeatures': 500,
+                'contrast_threshold': 0.09,
+                'edge_threshold': 9,
+                'match_threshold_percent': 20
+            },
+            'cache': {'default_backend': 'json', 'sqlite_db_path': 'image_cache.db'}
+        }
+    except Exception as e:
+        print(f"⚠️  Error loading config file: {e}, using defaults")
+        return {
+            'phash': {'hash_size': 10, 'threshold': 12},
+            'sift': {
+                'nfeatures': 500,
+                'contrast_threshold': 0.09,
+                'edge_threshold': 9,
+                'match_threshold_percent': 20
+            },
+            'cache': {'default_backend': 'json', 'sqlite_db_path': 'image_cache.db'}
+        }
 
 
 def parse_arguments():
@@ -126,12 +167,20 @@ def _cache_with_json(image_files: list, matcher_type: str) -> int:
     if not image_files:
         return 0
     
+    # Load config for proper parameters
+    config = load_config()
+    
     data_dir = os.path.dirname(os.path.commonprefix(image_files))
     
     if matcher_type == 'phash':
-        return CacheManager.generate_phash_cache(data_dir, hash_size=16, threshold=15, verbose=True)
+        phash_config = config.get('phash', {})
+        hash_size = phash_config.get('hash_size', 10)
+        threshold = phash_config.get('threshold', 12)
+        return CacheManager.generate_phash_cache(data_dir, hash_size=hash_size, threshold=threshold, verbose=True)
     else:
-        return CacheManager.generate_sift_cache(data_dir, nfeatures=500, verbose=True)
+        sift_config = config.get('sift', {})
+        nfeatures = sift_config.get('nfeatures', 500)
+        return CacheManager.generate_sift_cache(data_dir, nfeatures=nfeatures, verbose=True)
 
 
 def _cache_with_sqlite(image_files: list, matcher_type: str, cache_db_path: str) -> int:
@@ -139,13 +188,19 @@ def _cache_with_sqlite(image_files: list, matcher_type: str, cache_db_path: str)
     sqlite_cache = SQLiteCache(db_path=cache_db_path)
     cached_count = 0
     
+    # Load config for proper parameters
+    config = load_config()
+    
     if matcher_type == 'phash':
-        matcher = PerceptualHashMatcher(hash_size=16, threshold=15)
+        phash_config = config.get('phash', {})
+        hash_size = phash_config.get('hash_size', 10)
+        threshold = phash_config.get('threshold', 12)
+        matcher = PerceptualHashMatcher(hash_size=hash_size, threshold=threshold)
         for i, image_path in enumerate(image_files, 1):
             try:
                 hash_obj = matcher.compute_hash(image_path)
                 if hash_obj:
-                    sqlite_cache.save_phash(image_path, 16, str(hash_obj))
+                    sqlite_cache.save_phash(image_path, hash_size, str(hash_obj))
                     cached_count += 1
                     if i % 50 == 0 or i == 1:
                         print(f"   [{i}/{len(image_files)}] Cached {cached_count} images...")
@@ -153,7 +208,17 @@ def _cache_with_sqlite(image_files: list, matcher_type: str, cache_db_path: str)
                 print(f"   ⚠️  Error caching {os.path.basename(image_path)}: {e}")
     else:
         # SIFT caching
-        matcher = SiftMatcher(nfeatures=500)
+        sift_config = config.get('sift', {})
+        nfeatures = sift_config.get('nfeatures', 500)
+        contrast_threshold = sift_config.get('contrast_threshold', 0.09)
+        edge_threshold = sift_config.get('edge_threshold', 9)
+        match_threshold_percent = sift_config.get('match_threshold_percent', 20)
+        matcher = SiftMatcher(
+            nfeatures=nfeatures,
+            contrast_threshold=contrast_threshold,
+            edge_threshold=edge_threshold,
+            match_threshold_percent=match_threshold_percent
+        )
         for i, image_path in enumerate(image_files, 1):
             try:
                 img = cv2.imread(image_path)
@@ -303,16 +368,30 @@ def main():
     
     print(f"Found {len(image_files)} image(s) to compare...")
     
-    # Initialize matcher
+    # Load configuration
+    config = load_config()
+    
+    # Initialize SQLite cache if using sqlite backend
+    sqlite_cache = None
+    if cache_backend == 'sqlite':
+        sqlite_cache = SQLiteCache(db_path=cache_db_path)
+    
+    # Initialize matcher with config values
     if matcher_type == 'sift':
+        sift_config = config.get('sift', {})
         matcher = SiftMatcher(
-            nfeatures=500,
-            contrast_threshold=0.09,
-            edge_threshold=9,
+            nfeatures=sift_config.get('nfeatures', 500),
+            contrast_threshold=sift_config.get('contrast_threshold', 0.09),
+            edge_threshold=sift_config.get('edge_threshold', 9),
             match_threshold_percent=threshold_percent
         )
     else:  # phash
-        matcher = PerceptualHashMatcher(hash_size=10, threshold=12)
+        phash_config = config.get('phash', {})
+        matcher = PerceptualHashMatcher(
+            hash_size=phash_config.get('hash_size', 10), 
+            threshold=phash_config.get('threshold', 12), 
+            sqlite_cache=sqlite_cache
+        )
 
     # Perform matching
     match_output = matcher.match(input_image, image_files)

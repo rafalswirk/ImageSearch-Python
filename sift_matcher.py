@@ -9,7 +9,7 @@ from match_result import MatchResult, MatchOutput
 class SiftMatcher(ImageMatcher):
     """Image matcher using SIFT feature detection and matching."""
     
-    def __init__(self, nfeatures=500, contrast_threshold=0.09, edge_threshold=9, match_threshold_percent=20):
+    def __init__(self, nfeatures: int, contrast_threshold: float, edge_threshold: int, match_threshold_percent: int):
         """
         Initialize SIFT matcher.
         
@@ -17,6 +17,7 @@ class SiftMatcher(ImageMatcher):
             nfeatures: Maximum number of features to detect (0 = unlimited)
             contrast_threshold: Filter weak features (lower = more features)
             edge_threshold: Filter edge-like features (higher = more features)
+            match_threshold_percent: Match threshold percentage
         """
         self.sift = cv2.SIFT_create(
             nfeatures=nfeatures,

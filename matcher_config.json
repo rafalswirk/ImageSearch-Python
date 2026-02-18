@@ -1,0 +1,20 @@
+{
+  "config_version": 1,
+  "description": "Default parameter values for image matching algorithms (tuned via parameter sweep)",
+  "phash": {
+    "hash_size": 10,
+    "threshold": 12,
+    "description": "Perceptual hash matcher - fast and robust for photos of prints"
+  },
+  "sift": {
+    "nfeatures": 500,
+    "contrast_threshold": 0.09,
+    "edge_threshold": 9,
+    "match_threshold_percent": 20,
+    "description": "SIFT feature matcher - precise but slower"
+  },
+  "cache": {
+    "default_backend": "json",
+    "sqlite_db_path": "image_cache.db"
+  }
+}

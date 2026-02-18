@@ -30,7 +30,7 @@ class CacheManager:
         return sorted(images)
     
     @staticmethod
-    def generate_phash_cache(directory: str, hash_size: int = 16, threshold: int = 15, verbose: bool = True) -> int:
+    def generate_phash_cache(directory: str, hash_size: int, threshold: int, verbose: bool = True) -> int:
         """
         Generate PHash cache files for all images in directory.
         
@@ -67,8 +67,8 @@ class CacheManager:
         return cached_count
     
     @staticmethod
-    def generate_sift_cache(directory: str, nfeatures: int = 500, contrast_threshold: float = 0.09, 
-                           edge_threshold: int = 9, verbose: bool = True) -> int:
+    def generate_sift_cache(directory: str, nfeatures: int, contrast_threshold: float, 
+                           edge_threshold: int, verbose: bool = True) -> int:
         """
         Generate SIFT cache files for all images in directory.
         
