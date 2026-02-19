@@ -3,6 +3,7 @@ import os
 import argparse
 import glob
 import json
+import numpy as np
 from sift_matcher import SiftMatcher
 from phash_matcher import PerceptualHashMatcher
 from image_file_provider import ImageFileProvider
@@ -10,7 +11,9 @@ from output_formatter import OutputFormatter
 from image_visualizer import create_visualizer
 from cache_manager import CacheManager
 from sqlite_cache import SQLiteCache
+from image_utils import imread_unicode
 import imagehash
+
 
 # Configuration
 INPUT_IMAGE = '1_ref.jpg'
@@ -221,7 +224,7 @@ def _cache_with_sqlite(image_files: list, matcher_type: str, cache_db_path: str)
         )
         for i, image_path in enumerate(image_files, 1):
             try:
-                img = cv2.imread(image_path)
+                img = imread_unicode(image_path)
                 if img is None:
                     continue
                 

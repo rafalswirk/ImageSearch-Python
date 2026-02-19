@@ -4,6 +4,7 @@ import numpy as np
 import json
 from matcher_interface import ImageMatcher
 from match_result import MatchResult, MatchOutput
+from image_utils import imread_unicode
 
 
 class SiftMatcher(ImageMatcher):
@@ -121,7 +122,7 @@ class SiftMatcher(ImageMatcher):
                 return keypoints, descriptors, None
         
         # Load and process image
-        image = cv2.imread(image_path)
+        image = imread_unicode(image_path)
         if image is None:
             return None, None, None
         

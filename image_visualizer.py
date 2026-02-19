@@ -5,6 +5,7 @@ import numpy as np
 from abc import ABC, abstractmethod
 from typing import Optional
 from match_result import MatchOutput, MatchResult
+from image_utils import imread_unicode
 
 
 class ImageVisualizer(ABC):
@@ -99,7 +100,7 @@ class ImageVisualizer(ABC):
             match_output: Match output containing results
         """
         # Load input image
-        input_img = cv2.imread(input_image_path)
+        input_img = imread_unicode(input_image_path)
         if input_img is None:
             print(f"Error: Could not load input image {input_image_path}")
             return
@@ -178,7 +179,7 @@ class SiftVisualizer(ImageVisualizer):
             return None
         
         # Load match image
-        match_img = cv2.imread(match_result.path)
+        match_img = imread_unicode(match_result.path)
         if match_img is None:
             return None
         
@@ -289,7 +290,7 @@ class PhashVisualizer(ImageVisualizer):
             Visualization image showing side-by-side comparison
         """
         # Load match image
-        match_img = cv2.imread(match_result.path)
+        match_img = imread_unicode(match_result.path)
         if match_img is None:
             return None
         
