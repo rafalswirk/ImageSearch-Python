@@ -275,7 +275,7 @@ class PerceptualHashMatcher(ImageMatcher):
         return hashes
 
     def match(self, image_to_match, image_paths, use_cache=True):
-        input_hash = self.process_image(image_to_match, use_cache=use_cache)
+        input_hash = self.process_image(image_to_match, use_cache=False)
         if input_hash is None:
             return MatchOutput(
                 results=[],
