@@ -359,15 +359,6 @@ def main():
         print(f"Error: Could not find {input_image}")
         return
     
-    # Get all image files from data directory
-    image_files = ImageFileProvider(data_dir).get_image_paths()
-    
-    if not image_files:
-        print(f"No images found in '{data_dir}' directory")
-        return
-    
-    print(f"Found {len(image_files)} image(s) to compare...")
-    
     # Load configuration
     config = load_config()
     
@@ -375,6 +366,37 @@ def main():
     sqlite_cache = None
     if cache_backend == 'sqlite':
         sqlite_cache = SQLiteCache(db_path=cache_db_path)
+    
+    # Get image files - prefer cached paths from database when available
+    image_files = None
+    
+    if sqlite_cache is not None:
+        # Try to get cached image paths from database
+        if matcher_type == 'sift':
+            sift_config = config.get('sift', {})
+            nfeatures = sift_config.get('nfeatures', 500)
+            contrast_threshold = sift_config.get('contrast_threshold', 0.09)
+            edge_threshold = sift_config.get('edge_threshold', 9)
+            image_files = sqlite_cache.get_cached_sift_paths(
+                nfeatures, contrast_threshold, edge_threshold
+            )
+            if image_files:
+                print(f"Using {len(image_files)} cached image(s) from database...")
+        else:  # phash
+            phash_config = config.get('phash', {})
+            hash_size = phash_config.get('hash_size', 10)
+            image_files = sqlite_cache.get_cached_phash_paths(hash_size)
+            if image_files:
+                print(f"Using {len(image_files)} cached image(s) from database...")
+    
+    # Fall back to filesystem scan if no cached paths available
+    if not image_files:
+        image_files = ImageFileProvider(data_dir).get_image_paths()
+        print(f"Scanning filesystem: found {len(image_files)} image(s) to compare...")
+    
+    if not image_files:
+        print(f"No images found in '{data_dir}' directory or cache")
+        return
     
     # Initialize matcher with config values
     if matcher_type == 'sift':
