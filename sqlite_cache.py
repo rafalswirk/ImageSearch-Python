@@ -403,6 +403,61 @@ class SQLiteCache:
     
     # ==================== Management Methods ====================
     
+    def get_cached_phash_paths(self, hash_size: int) -> List[str]:
+        """
+        Get all image paths with valid cached PHash entries for a specific hash size.
+        
+        Args:
+            hash_size: Hash size parameter to filter by
+            
+        Returns:
+            List of image paths that have valid cached entries
+        """
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute('''
+                SELECT DISTINCT image_path, file_mtime, file_size 
+                FROM phash_cache 
+                WHERE hash_size = ?
+            ''', (hash_size,))
+            
+            valid_paths = []
+            for image_path, cached_mtime, cached_size in cursor.fetchall():
+                # Only include paths where the cache is still valid and file exists
+                if self._is_cache_valid(cached_mtime, cached_size, image_path):
+                    valid_paths.append(image_path)
+            
+            return valid_paths
+    
+    def get_cached_sift_paths(self, nfeatures: int, contrast_threshold: float, 
+                              edge_threshold: int) -> List[str]:
+        """
+        Get all image paths with valid cached SIFT entries for specific parameters.
+        
+        Args:
+            nfeatures: Number of features
+            contrast_threshold: Contrast threshold
+            edge_threshold: Edge threshold
+            
+        Returns:
+            List of image paths that have valid cached entries
+        """
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute('''
+                SELECT DISTINCT image_path, file_mtime, file_size 
+                FROM sift_cache 
+                WHERE nfeatures = ? AND contrast_threshold = ? AND edge_threshold = ?
+            ''', (nfeatures, contrast_threshold, edge_threshold))
+            
+            valid_paths = []
+            for image_path, cached_mtime, cached_size in cursor.fetchall():
+                # Only include paths where the cache is still valid and file exists
+                if self._is_cache_valid(cached_mtime, cached_size, image_path):
+                    valid_paths.append(image_path)
+            
+            return valid_paths
+    
     def clear_all(self) -> int:
         """
         Clear entire cache database.
