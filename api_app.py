@@ -8,10 +8,11 @@ from datetime import datetime
 from typing import Dict, Optional
 
 import cv2
+from PIL import Image, ExifTags
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
-from api_models import SearchResponse, SearchInfoResponse
+from api_models import SearchResponse, SearchInfoResponse, ExifResponse
 from api_serialization import match_output_to_response
 from image_file_provider import ImageFileProvider
 from image_utils import imread_unicode
@@ -111,6 +112,31 @@ def _store_search(search_id: str, matcher_type: str, matcher, match_output, inpu
         SEARCH_STORE.pop(oldest_id, None)
 
 
+def _read_exif_data(image_path: str) -> dict:
+    try:
+        with Image.open(image_path) as img:
+            exif = img._getexif() or {}
+    except Exception:
+        return {}
+
+    exif_data = {}
+    for key, value in exif.items():
+        tag_name = ExifTags.TAGS.get(key, key)
+        exif_data[tag_name] = value
+    return exif_data
+
+
+def _get_camera_name(exif_data: dict) -> str:
+    make = exif_data.get("Make", "")
+    model = exif_data.get("Model", "")
+    camera = " ".join(part for part in [make, model] if part).strip()
+    return camera
+
+
+def _get_taken_at(exif_data: dict) -> str:
+    return exif_data.get("DateTimeOriginal", "") or exif_data.get("DateTime", "") or ""
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -171,6 +197,32 @@ def search_info(search_id: str) -> SearchInfoResponse:
         max_rank=len(results),
         total_compared=match_output.total_compared,
         created_at=data["created_at"].isoformat(),
+    )
+
+
+@app.get("/search/{search_id}/exif/{rank}", response_model=ExifResponse)
+def search_exif(search_id: str, rank: int) -> ExifResponse:
+    """Get EXIF metadata for a matched image in a stored search."""
+    if search_id not in SEARCH_STORE:
+        raise HTTPException(status_code=404, detail="search_id not found")
+
+    if rank < 1:
+        raise HTTPException(status_code=400, detail="rank must be >= 1")
+
+    data = SEARCH_STORE[search_id]
+    match_output = data["match_output"]
+
+    results = match_output.get_top_results()
+    if rank > len(results):
+        raise HTTPException(status_code=404, detail="rank out of range")
+
+    match_result = results[rank - 1]
+    exif_data = _read_exif_data(match_result.path)
+
+    return ExifResponse(
+        filename=match_result.name,
+        camera=_get_camera_name(exif_data),
+        taken_at=_get_taken_at(exif_data)
     )
 
 

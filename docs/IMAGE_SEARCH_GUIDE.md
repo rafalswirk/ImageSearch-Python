@@ -83,6 +83,21 @@ Response:
 }
 ```
 
+### EXIF Endpoint
+Get EXIF metadata (camera, date/time, filename) for a matched image:
+```bash
+curl "http://localhost:8000/search/<search_id>/exif/1"
+```
+
+Response:
+```json
+{
+    "filename": "image1.jpg",
+    "camera": "Canon EOS 6D",
+    "taken_at": "2024:07:19 10:45:12"
+}
+```
+
 ### Visualization Endpoint
 Visualize a specific match result (rank 1 to max_rank):
 ```bash

@@ -72,3 +72,19 @@ class SearchInfoResponse(BaseModel):
                 "created_at": "2026-02-20T10:30:45.123456"
             }
         }
+
+
+class ExifResponse(BaseModel):
+    """Response model for /search/{search_id}/exif/{rank} endpoint."""
+    filename: str = Field(..., description="Filename of the matched image")
+    camera: str = Field("", description="Camera make/model, if available")
+    taken_at: str = Field("", description="Photo date/time (if available)")
+    
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "filename": "image1.jpg",
+                "camera": "Canon EOS 6D",
+                "taken_at": "2024:07:19 10:45:12"
+            }
+        }
