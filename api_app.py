@@ -1,0 +1,213 @@
+"""FastAPI wrapper for image search."""
+
+import io
+import os
+import tempfile
+import uuid
+from datetime import datetime
+from typing import Dict, Optional
+
+import cv2
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
+
+from api_models import SearchResponse, SearchInfoResponse
+from api_serialization import match_output_to_response
+from image_file_provider import ImageFileProvider
+from image_utils import imread_unicode
+from image_visualizer import create_visualizer
+from image_search import load_config
+from phash_matcher import PerceptualHashMatcher
+from sift_matcher import SiftMatcher
+from sqlite_cache import SQLiteCache
+
+app = FastAPI(title="Image Search API", version="0.1.0")
+
+CONFIG_PATH = os.getenv("IMAGE_SEARCH_CONFIG", "matcher_config.json")
+DATA_DIR = os.getenv("IMAGE_SEARCH_DATA_DIR", "data")
+CACHE_BACKEND = os.getenv("IMAGE_SEARCH_CACHE_BACKEND", "sqlite")
+CACHE_DB_PATH = os.getenv("IMAGE_SEARCH_CACHE_DB", "image_cache.db")
+MAX_STORED_SEARCHES = int(os.getenv("IMAGE_SEARCH_MAX_STORED", "20"))
+
+SEARCH_STORE: Dict[str, Dict[str, object]] = {}
+IMAGE_LIST_CACHE: Dict[str, list] = {}
+
+
+def _load_config() -> dict:
+    config_path = CONFIG_PATH
+    if not os.path.isabs(config_path):
+        config_path = os.path.join(os.path.dirname(__file__), config_path)
+    return load_config(config_path)
+
+
+def _get_sqlite_cache() -> Optional[SQLiteCache]:
+    if CACHE_BACKEND != "sqlite":
+        return None
+    return SQLiteCache(db_path=CACHE_DB_PATH)
+
+
+def _get_image_files(matcher_type: str, config: dict, sqlite_cache: Optional[SQLiteCache]) -> list:
+    if matcher_type in IMAGE_LIST_CACHE:
+        return IMAGE_LIST_CACHE[matcher_type]
+
+    image_files = []
+    if sqlite_cache is not None:
+        if matcher_type == "sift":
+            sift_config = config.get("sift", {})
+            image_files = sqlite_cache.get_cached_sift_paths(
+                sift_config.get("nfeatures", 500),
+                sift_config.get("contrast_threshold", 0.09),
+                sift_config.get("edge_threshold", 9),
+            )
+        else:
+            phash_config = config.get("phash", {})
+            image_files = sqlite_cache.get_cached_phash_paths(
+                phash_config.get("hash_size", 10)
+            )
+
+    if not image_files:
+        image_files = ImageFileProvider(DATA_DIR).get_image_paths()
+
+    if not image_files:
+        raise HTTPException(status_code=404, detail="No images found in library")
+
+    IMAGE_LIST_CACHE[matcher_type] = image_files
+    return image_files
+
+
+def _build_matcher(matcher_type: str, config: dict, sqlite_cache: Optional[SQLiteCache],
+                   threshold_percent: Optional[int]):
+    if matcher_type == "sift":
+        sift_config = config.get("sift", {})
+        match_threshold_percent = threshold_percent
+        if match_threshold_percent is None:
+            match_threshold_percent = sift_config.get("match_threshold_percent", 20)
+        return SiftMatcher(
+            nfeatures=sift_config.get("nfeatures", 500),
+            contrast_threshold=sift_config.get("contrast_threshold", 0.09),
+            edge_threshold=sift_config.get("edge_threshold", 9),
+            match_threshold_percent=match_threshold_percent,
+        )
+
+    phash_config = config.get("phash", {})
+    return PerceptualHashMatcher(
+        hash_size=phash_config.get("hash_size", 10),
+        threshold=phash_config.get("threshold", 12),
+        sqlite_cache=sqlite_cache,
+    )
+
+
+def _store_search(search_id: str, matcher_type: str, matcher, match_output, input_path: str) -> None:
+    SEARCH_STORE[search_id] = {
+        "matcher_type": matcher_type,
+        "matcher": matcher,
+        "match_output": match_output,
+        "input_path": input_path,
+        "created_at": datetime.utcnow(),
+    }
+
+    if len(SEARCH_STORE) > MAX_STORED_SEARCHES:
+        oldest_id = min(SEARCH_STORE.items(), key=lambda item: item[1]["created_at"])[0]
+        SEARCH_STORE.pop(oldest_id, None)
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/search", response_model=SearchResponse)
+async def search(
+    query: UploadFile = File(...),
+    matcher: str = Form("phash"),
+    top_k: int = Form(5),
+    threshold: Optional[int] = Form(None),
+) -> SearchResponse:
+    """Search for similar images in the library.
+    
+    Upload a query image and find the most similar images using the specified matcher algorithm.
+    Returns a search_id that can be used to retrieve visualizations of the matches.
+    """
+    matcher = matcher.lower()
+    if matcher not in {"phash", "sift"}:
+        raise HTTPException(status_code=400, detail="matcher must be 'phash' or 'sift'")
+
+    config = _load_config()
+    sqlite_cache = _get_sqlite_cache()
+    image_files = _get_image_files(matcher, config, sqlite_cache)
+
+    suffix = os.path.splitext(query.filename or "query.jpg")[1]
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
+        temp_file.write(await query.read())
+        input_path = temp_file.name
+
+    matcher_instance = _build_matcher(matcher, config, sqlite_cache, threshold)
+    match_output = matcher_instance.match(input_path, image_files)
+    match_output.max_results = top_k
+
+    search_id = str(uuid.uuid4())
+    _store_search(search_id, matcher, matcher_instance, match_output, input_path)
+
+    return match_output_to_response(match_output, search_id)
+
+
+@app.get("/search/{search_id}/info", response_model=SearchInfoResponse)
+def search_info(search_id: str) -> SearchInfoResponse:
+    """Get information about a stored search result.
+    
+    Returns metadata about a previous search including the maximum available rank
+    for visualization requests.
+    """
+    if search_id not in SEARCH_STORE:
+        raise HTTPException(status_code=404, detail="search_id not found")
+
+    data = SEARCH_STORE[search_id]
+    match_output = data["match_output"]
+    results = match_output.get_top_results()
+
+    return SearchInfoResponse(
+        search_id=search_id,
+        matcher_type=data["matcher_type"],
+        max_rank=len(results),
+        total_compared=match_output.total_compared,
+        created_at=data["created_at"].isoformat(),
+    )
+
+
+@app.get("/visualize/{search_id}/{rank}")
+def visualize(search_id: str, rank: int) -> StreamingResponse:
+    if search_id not in SEARCH_STORE:
+        raise HTTPException(status_code=404, detail="search_id not found")
+
+    if rank < 1:
+        raise HTTPException(status_code=400, detail="rank must be >= 1")
+
+    data = SEARCH_STORE[search_id]
+    match_output = data["match_output"]
+    matcher_type = data["matcher_type"]
+    matcher = data["matcher"]
+    input_path = data["input_path"]
+
+    results = match_output.get_top_results()
+    if rank > len(results):
+        raise HTTPException(status_code=404, detail="rank out of range")
+
+    input_image = imread_unicode(input_path)
+    if input_image is None:
+        raise HTTPException(status_code=400, detail="could not load input image")
+
+    match_result = results[rank - 1]
+    if matcher_type == "sift":
+        visualizer = create_visualizer("sift", matcher=matcher)
+    else:
+        visualizer = create_visualizer("phash")
+
+    vis_img = visualizer.create_visualization(input_image, match_result, match_output)
+    if vis_img is None:
+        raise HTTPException(status_code=500, detail="could not create visualization")
+
+    success, encoded = cv2.imencode(".jpg", vis_img)
+    if not success:
+        raise HTTPException(status_code=500, detail="could not encode visualization")
+
+    return StreamingResponse(io.BytesIO(encoded.tobytes()), media_type="image/jpeg")

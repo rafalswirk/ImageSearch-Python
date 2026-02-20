@@ -11,6 +11,94 @@ No additional installation needed beyond the project dependencies. The tool is r
 python image_search.py [options]
 ```
 
+## REST API (FastAPI)
+
+The project includes a simple FastAPI wrapper for searching against an existing image library and a prebuilt SQLite cache.
+
+### Install API Dependencies
+```bash
+pip install fastapi uvicorn python-multipart
+```
+
+Or update your conda environment:
+```bash
+conda env update -f environment.yml
+```
+
+### Run the API
+
+**PowerShell (Windows):**
+```powershell
+# Set environment variables
+$env:IMAGE_SEARCH_DATA_DIR="sample_data/library"
+$env:IMAGE_SEARCH_CACHE_BACKEND="sqlite"
+$env:IMAGE_SEARCH_CACHE_DB="image_cache.db"
+$env:IMAGE_SEARCH_CONFIG="matcher_config.json"
+
+# Run the server
+python -m uvicorn api_app:app --host 0.0.0.0 --port 8000
+```
+
+**Bash (Linux/macOS/Git Bash):**
+```bash
+# Set environment variables
+export IMAGE_SEARCH_DATA_DIR="sample_data/library"
+export IMAGE_SEARCH_CACHE_BACKEND="sqlite"
+export IMAGE_SEARCH_CACHE_DB="image_cache.db"
+export IMAGE_SEARCH_CONFIG="matcher_config.json"
+
+# Run the server
+python -m uvicorn api_app:app --host 0.0.0.0 --port 8000
+```
+
+**For development with auto-reload:**
+```bash
+python -m uvicorn api_app:app --reload --host 0.0.0.0 --port 8000
+```
+
+### Search Endpoint
+```bash
+curl -X POST "http://localhost:8000/search" \
+    -F "query=@sample_data/queries/1_ref.jpg" \
+    -F "matcher=phash" \
+    -F "top_k=5"
+```
+
+Response includes a `search_id` for visualization requests.
+
+### Search Info Endpoint
+Get information about a stored search result, including max available rank:
+```bash
+curl "http://localhost:8000/search/<search_id>/info"
+```
+
+Response:
+```json
+{
+  "search_id": "abc123...",
+  "matcher_type": "phash",
+  "max_rank": 5,
+  "total_compared": 100,
+  "created_at": "2026-02-20T10:30:45.123456"
+}
+```
+
+### Visualization Endpoint
+Visualize a specific match result (rank 1 to max_rank):
+```bash
+curl -o match.jpg "http://localhost:8000/visualize/<search_id>/1"
+```
+
+### API Configuration (Environment Variables)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `IMAGE_SEARCH_DATA_DIR` | `data` | Directory containing library images |
+| `IMAGE_SEARCH_CACHE_BACKEND` | `sqlite` | Cache backend (`sqlite` or `json`) |
+| `IMAGE_SEARCH_CACHE_DB` | `image_cache.db` | SQLite database path |
+| `IMAGE_SEARCH_CONFIG` | `matcher_config.json` | Matcher config file path |
+| `IMAGE_SEARCH_MAX_STORED` | `20` | Max searches stored in memory for visualization |
+
 ## Basic Usage
 
 ### Simple Query (without caching)
