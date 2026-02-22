@@ -1,5 +1,6 @@
 """FastAPI wrapper for image search."""
 
+import asyncio
 import io
 import os
 import tempfile
@@ -160,16 +161,20 @@ async def search(
 
     config = _load_config()
     sqlite_cache = _get_sqlite_cache()
-    image_files = _get_image_files(matcher, config, sqlite_cache)
 
     suffix = os.path.splitext(query.filename or "query.jpg")[1]
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
         temp_file.write(await query.read())
         input_path = temp_file.name
 
-    matcher_instance = _build_matcher(matcher, config, sqlite_cache, threshold)
-    match_output = matcher_instance.match(input_path, image_files)
-    match_output.max_results = top_k
+    def _run_matching():
+        image_files = _get_image_files(matcher, config, sqlite_cache)
+        matcher_instance = _build_matcher(matcher, config, sqlite_cache, threshold)
+        match_output = matcher_instance.match(input_path, image_files)
+        match_output.max_results = top_k
+        return matcher_instance, match_output
+
+    matcher_instance, match_output = await asyncio.to_thread(_run_matching)
 
     search_id = str(uuid.uuid4())
     _store_search(search_id, matcher, matcher_instance, match_output, input_path)
