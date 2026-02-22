@@ -157,5 +157,6 @@ data/
 *.bmp
 *.gif
 *.tiff
+*.db
 
 sample_data/
