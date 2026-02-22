@@ -71,6 +71,39 @@
             "console": "integratedTerminal",
             "args": ["--help"],
             "justMyCode": true
+        },
+        {
+            "name": "Python: host server for debug",
+            "type": "debugpy",
+            "request": "launch",
+            "console": "integratedTerminal",
+            "module": "uvicorn",
+            "args": [
+                "api_app:app",
+                "--host", "0.0.0.0",
+                "--port", "8000",
+                "--timeout-keep-alive", "3600",
+                "--timeout-graceful-shutdown", "3600",
+                "--log-level", "trace"
+            ],
+            "justMyCode": true,
+            "jinja": true
+        },
+        {
+            "name": "Python: host server",
+            "type": "debugpy",
+            "request": "launch",
+            "console": "integratedTerminal",
+            "module": "uvicorn",
+            "args": [
+                "api_app:app",
+                "--host", "0.0.0.0",
+                "--port", "8000",
+                "--timeout-keep-alive", "3600",
+                "--timeout-graceful-shutdown", "3600",
+            ],
+            "justMyCode": true, 
+            "jinja": true
         }
     ]
 }
