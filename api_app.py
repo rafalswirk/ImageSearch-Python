@@ -13,7 +13,7 @@ from PIL import Image, ExifTags
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
-from api_models import SearchResponse, SearchInfoResponse, ExifResponse
+from api_models import SearchResponse, SearchInfoResponse, ExifResponse, SubmitSearchResponse, JobStatusResponse, RecentJobsResponse, JobStatus
 from api_serialization import match_output_to_response
 from image_file_provider import ImageFileProvider
 from image_utils import imread_unicode
@@ -33,6 +33,7 @@ MAX_STORED_SEARCHES = int(os.getenv("IMAGE_SEARCH_MAX_STORED", "20"))
 
 SEARCH_STORE: Dict[str, Dict[str, object]] = {}
 IMAGE_LIST_CACHE: Dict[str, list] = {}
+JOB_STORE: Dict[str, Dict] = {}
 
 
 def _load_config() -> dict:
@@ -141,6 +142,171 @@ def _get_taken_at(exif_data: dict) -> str:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.post("/search/submit", response_model=SubmitSearchResponse)
+async def submit_search(
+    query: UploadFile = File(...),
+    matcher: str = Form("phash"),
+    top_k: int = Form(5),
+    threshold: Optional[int] = Form(None),
+) -> SubmitSearchResponse:
+    """Submit a search job that will run in the background.
+    
+    Returns immediately with a job_id that can be polled for status and results.
+    """
+    matcher = matcher.lower()
+    if matcher not in {"phash", "sift"}:
+        raise HTTPException(status_code=400, detail="matcher must be 'phash' or 'sift'")
+
+    job_id = str(uuid.uuid4())
+    
+    suffix = os.path.splitext(query.filename or "query.jpg")[1]
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
+        temp_file.write(await query.read())
+        input_path = temp_file.name
+
+    JOB_STORE[job_id] = {
+        "status": JobStatus.PENDING,
+        "created_at": datetime.utcnow(),
+        "input_path": input_path,
+        "matcher": matcher,
+        "top_k": top_k,
+        "threshold": threshold,
+        "error": None,
+        "search_id": None,
+    }
+
+    asyncio.create_task(_process_search_job(job_id))
+    
+    return SubmitSearchResponse(
+        job_id=job_id,
+        status=JobStatus.PENDING,
+        message="Search job submitted successfully"
+    )
+
+
+async def _process_search_job(job_id: str):
+    """Background task to process the search."""
+    job = JOB_STORE[job_id]
+    job["status"] = JobStatus.PROCESSING
+    
+    try:
+        config = _load_config()
+        sqlite_cache = _get_sqlite_cache()
+        
+        matcher = job["matcher"]
+        input_path = job["input_path"]
+        top_k = job["top_k"]
+        threshold = job["threshold"]
+        
+        def _run_matching():
+            image_files = _get_image_files(matcher, config, sqlite_cache)
+            matcher_instance = _build_matcher(matcher, config, sqlite_cache, threshold)
+            match_output = matcher_instance.match(input_path, image_files)
+            match_output.max_results = top_k
+            return matcher_instance, match_output
+
+        matcher_instance, match_output = await asyncio.to_thread(_run_matching)
+        
+        search_id = str(uuid.uuid4())
+        _store_search(search_id, matcher, matcher_instance, match_output, input_path)
+        
+        job["status"] = JobStatus.COMPLETED
+        job["search_id"] = search_id
+        job["completed_at"] = datetime.utcnow()
+        
+    except Exception as e:
+        job["status"] = JobStatus.FAILED
+        job["error"] = str(e)
+        job["completed_at"] = datetime.utcnow()
+
+
+@app.get("/search/status/{job_id}", response_model=JobStatusResponse)
+def get_job_status(job_id: str) -> JobStatusResponse:
+    """Check the status of a search job.
+    
+    Poll this endpoint to check if the search has completed.
+    Returns the search_id when status is 'completed'.
+    """
+    if job_id not in JOB_STORE:
+        raise HTTPException(status_code=404, detail="job_id not found")
+    
+    job = JOB_STORE[job_id]
+    
+    return JobStatusResponse(
+        job_id=job_id,
+        status=job["status"],
+        created_at=job["created_at"].isoformat(),
+        search_id=job.get("search_id"),
+        completed_at=job.get("completed_at").isoformat() if job.get("completed_at") else None,
+        error=job.get("error")
+    )
+
+
+@app.get("/search/jobs/recent", response_model=RecentJobsResponse)
+def get_recent_jobs(limit: int = 10) -> RecentJobsResponse:
+    """Get recent search jobs, ordered by creation time (newest first).
+    
+    Useful for recovering job_id after app restart.
+    """
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 100")
+    
+    # Sort jobs by created_at (newest first)
+    sorted_jobs = sorted(
+        JOB_STORE.items(),
+        key=lambda x: x[1]["created_at"],
+        reverse=True
+    )
+    
+    # Take only the requested limit
+    recent_jobs = sorted_jobs[:limit]
+    
+    # Build response
+    job_responses = [
+        JobStatusResponse(
+            job_id=job_id,
+            status=job["status"],
+            created_at=job["created_at"].isoformat(),
+            search_id=job.get("search_id"),
+            completed_at=job.get("completed_at").isoformat() if job.get("completed_at") else None,
+            error=job.get("error")
+        )
+        for job_id, job in recent_jobs
+    ]
+    
+    return RecentJobsResponse(
+        jobs=job_responses,
+        total=len(job_responses)
+    )
+
+
+@app.get("/search/result/{job_id}", response_model=SearchResponse)
+def get_job_result(job_id: str) -> SearchResponse:
+    """Get the search results for a completed job.
+    
+    Only works if the job status is 'completed'.
+    """
+    if job_id not in JOB_STORE:
+        raise HTTPException(status_code=404, detail="job_id not found")
+    
+    job = JOB_STORE[job_id]
+    
+    if job["status"] != JobStatus.COMPLETED:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Job not completed. Current status: {job['status']}"
+        )
+    
+    search_id = job["search_id"]
+    if search_id not in SEARCH_STORE:
+        raise HTTPException(status_code=404, detail="search results not found")
+    
+    data = SEARCH_STORE[search_id]
+    match_output = data["match_output"]
+    
+    return match_output_to_response(match_output, search_id)
 
 
 @app.post("/search", response_model=SearchResponse)

@@ -1,8 +1,17 @@
 """Pydantic models for API request and response schemas."""
 
+from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
+
+
+class JobStatus(str, Enum):
+    """Status values for search jobs."""
+    PENDING = "pending"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
 
 
 class MatchResultResponse(BaseModel):
@@ -86,5 +95,64 @@ class ExifResponse(BaseModel):
                 "filename": "image1.jpg",
                 "camera": "Canon EOS 6D",
                 "taken_at": "2024:07:19 10:45:12"
+            }
+        }
+
+
+class SubmitSearchResponse(BaseModel):
+    """Response model for POST /search/submit endpoint."""
+    job_id: str = Field(..., description="Unique identifier for this search job")
+    status: str = Field(..., description="Current job status (pending)")
+    message: str = Field(..., description="Human-readable status message")
+    
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "job_id": "550e8400-e29b-41d4-a716-446655440000",
+                "status": "pending",
+                "message": "Search job submitted successfully"
+            }
+        }
+
+
+class JobStatusResponse(BaseModel):
+    """Response model for GET /search/status/{job_id} endpoint."""
+    job_id: str = Field(..., description="Unique identifier for this search job")
+    status: str = Field(..., description="Current job status (pending/processing/completed/failed)")
+    created_at: str = Field(..., description="ISO 8601 timestamp when job was created")
+    search_id: Optional[str] = Field(None, description="Search ID (only available when status is completed)")
+    completed_at: Optional[str] = Field(None, description="ISO 8601 timestamp when job completed (only if completed or failed)")
+    error: Optional[str] = Field(None, description="Error message (only if status is failed)")
+    
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "job_id": "550e8400-e29b-41d4-a716-446655440000",
+                "status": "completed",
+                "created_at": "2026-02-22T10:30:45.123456",
+                "search_id": "660e9500-f39c-52e5-b827-557766551111",
+                "completed_at": "2026-02-22T10:34:12.654321"
+            }
+        }
+
+
+class RecentJobsResponse(BaseModel):
+    """Response model for GET /search/jobs/recent endpoint."""
+    jobs: List[JobStatusResponse] = Field(..., description="List of recent jobs, ordered by created_at (newest first)")
+    total: int = Field(..., ge=0, description="Total number of jobs returned")
+    
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "jobs": [
+                    {
+                        "job_id": "550e8400-e29b-41d4-a716-446655440000",
+                        "status": "completed",
+                        "created_at": "2026-02-22T10:30:45.123456",
+                        "search_id": "660e9500-f39c-52e5-b827-557766551111",
+                        "completed_at": "2026-02-22T10:34:12.654321"
+                    }
+                ],
+                "total": 1
             }
         }
