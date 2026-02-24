@@ -4,6 +4,7 @@ import os
 import json
 import rawpy
 import io
+from joblib import Parallel, delayed
 from matcher_interface import ImageMatcher
 from match_result import MatchResult, MatchOutput
 
@@ -274,6 +275,36 @@ class PerceptualHashMatcher(ImageMatcher):
                 hashes[path] = hash_obj
         return hashes
 
+    def _process_single_image(self, img_path, input_hash, use_cache):
+        """
+        Process a single image for matching (helper for parallel processing).
+        
+        Args:
+            img_path: Path to the image to process
+            input_hash: Hash of the input image to compare against
+            use_cache: Whether to use cached hashes
+            
+        Returns:
+            tuple: (MatchResult or None, error_dict or None)
+        """
+        try:
+            img_hash = self.process_image(img_path, use_cache=use_cache)
+
+            if img_hash is not None:
+                distance = self.compare_hashes(input_hash, img_hash)
+                score = self.calculate_match_score(distance)
+
+                result = MatchResult(
+                    name=os.path.basename(img_path),
+                    path=img_path,
+                    score=score,
+                    details={'distance': distance}
+                )
+                return (result, None)
+            return (None, None)
+        except Exception as e:
+            return (None, {'path': img_path, 'error': str(e)})
+
     def match(self, image_to_match, image_paths, use_cache=True):
         input_hash = self.process_image(image_to_match, use_cache=False)
         if input_hash is None:
@@ -286,25 +317,22 @@ class PerceptualHashMatcher(ImageMatcher):
                 metadata={'hash_size': self.hash_size, 'threshold': self.threshold}
             )
 
+        # Process images in parallel using joblib (using all cores minus 2)
+        n_jobs = max(1, os.cpu_count() - 1)
+        #n_jobs = max(1, 8)  # For testing, limit to 8 threads to avoid excessive resource usage
+        parallel_results = Parallel(n_jobs=n_jobs, backend='processes')(
+            delayed(self._process_single_image)(img_path, input_hash, use_cache)
+            for img_path in image_paths
+        )
+
+        # Separate results and errors
         results = []
         errors = []
-
-        for img_path in image_paths:
-            try:
-                img_hash = self.process_image(img_path, use_cache=use_cache)
-
-                if img_hash is not None:
-                    distance = self.compare_hashes(input_hash, img_hash)
-                    score = self.calculate_match_score(distance)
-
-                    results.append(MatchResult(
-                        name=os.path.basename(img_path),
-                        path=img_path,
-                        score=score,
-                        details={'distance': distance}
-                    ))
-            except Exception as e:
-                errors.append({'path': img_path, 'error': str(e)})
+        for result, error in parallel_results:
+            if result is not None:
+                results.append(result)
+            if error is not None:
+                errors.append(error)
 
         return MatchOutput(
             results=results,
