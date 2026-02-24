@@ -318,9 +318,9 @@ class PerceptualHashMatcher(ImageMatcher):
             )
 
         # Process images in parallel using joblib (using all cores minus 2)
-        n_jobs = max(1, os.cpu_count() - 1)
+        n_jobs = max(1, os.cpu_count())
         #n_jobs = max(1, 8)  # For testing, limit to 8 threads to avoid excessive resource usage
-        parallel_results = Parallel(n_jobs=n_jobs, backend='processes')(
+        parallel_results = Parallel(n_jobs=n_jobs, backend='loky')(
             delayed(self._process_single_image)(img_path, input_hash, use_cache)
             for img_path in image_paths
         )
