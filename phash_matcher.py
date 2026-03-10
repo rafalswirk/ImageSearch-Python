@@ -305,7 +305,7 @@ class PerceptualHashMatcher(ImageMatcher):
         except Exception as e:
             return (None, {'path': img_path, 'error': str(e)})
 
-    def match(self, image_to_match, image_paths, use_cache=True):
+    def match(self, image_to_match, image_paths, use_cache=True, use_parallel=False):
         input_hash = self.process_image(image_to_match, use_cache=False)
         if input_hash is None:
             return MatchOutput(
@@ -317,22 +317,31 @@ class PerceptualHashMatcher(ImageMatcher):
                 metadata={'hash_size': self.hash_size, 'threshold': self.threshold}
             )
 
-        # Process images in parallel using joblib (using all cores minus 2)
-        n_jobs = max(1, os.cpu_count())
-        #n_jobs = max(1, 8)  # For testing, limit to 8 threads to avoid excessive resource usage
-        parallel_results = Parallel(n_jobs=n_jobs, backend='loky')(
-            delayed(self._process_single_image)(img_path, input_hash, use_cache)
-            for img_path in image_paths
-        )
-
-        # Separate results and errors
+        # Process images
         results = []
         errors = []
-        for result, error in parallel_results:
-            if result is not None:
-                results.append(result)
-            if error is not None:
-                errors.append(error)
+        
+        if use_parallel:
+            # Process images in parallel using joblib (using all available cores)
+            n_jobs = max(1, os.cpu_count())
+            #n_jobs = max(1, 8)  # For testing, limit to 8 threads to avoid excessive resource usage
+            parallel_results = Parallel(n_jobs=n_jobs, backend='loky')(
+                delayed(self._process_single_image)(img_path, input_hash, use_cache)
+                for img_path in image_paths
+            )
+            for result, error in parallel_results:
+                if result is not None:
+                    results.append(result)
+                if error is not None:
+                    errors.append(error)
+        else:
+            # Process images sequentially
+            for img_path in image_paths:
+                result, error = self._process_single_image(img_path, input_hash, use_cache)
+                if result is not None:
+                    results.append(result)
+                if error is not None:
+                    errors.append(error)
 
         return MatchOutput(
             results=results,
