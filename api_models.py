@@ -99,6 +99,56 @@ class ExifResponse(BaseModel):
         }
 
 
+class PhashGenerateResponse(BaseModel):
+    """Response model for POST /phash/generate endpoint."""
+    phash: str = Field(..., description="Computed perceptual hash in hex format")
+    hash_size: int = Field(..., ge=1, description="Hash size used to compute the pHash")
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "phash": "f3c3c33c3cc3c03c3fc03c03c",
+                "hash_size": 10,
+            }
+        }
+
+
+class PhashCompareRequest(BaseModel):
+    """Request model for POST /phash/compare endpoint."""
+    phash_1: str = Field(..., min_length=1, description="First perceptual hash string (hex)")
+    phash_2: str = Field(..., min_length=1, description="Second perceptual hash string (hex)")
+    threshold: Optional[int] = Field(None, ge=0, description="Optional distance threshold to classify match")
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "phash_1": "f3c3c33c3cc3c03c3fc03c03c",
+                "phash_2": "f3c3c33c3cc3c03c3fc03c03d",
+                "threshold": 12,
+            }
+        }
+
+
+class PhashCompareResponse(BaseModel):
+    """Response model for POST /phash/compare endpoint."""
+    hash_size: int = Field(..., ge=1, description="Hash size inferred from input hashes")
+    distance: int = Field(..., ge=0, description="Hamming distance between both hashes")
+    score: float = Field(..., ge=0, le=100, description="Match score (0-100, 100=identical)")
+    threshold: int = Field(..., ge=0, description="Threshold used to determine whether hashes match")
+    is_match: bool = Field(..., description="Whether distance is within the threshold")
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "hash_size": 10,
+                "distance": 1,
+                "score": 99.0,
+                "threshold": 12,
+                "is_match": True,
+            }
+        }
+
+
 class SubmitSearchResponse(BaseModel):
     """Response model for POST /search/submit endpoint."""
     job_id: str = Field(..., description="Unique identifier for this search job")

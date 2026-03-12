@@ -9,11 +9,23 @@ from datetime import datetime
 from typing import Dict, Optional
 
 import cv2
+import imagehash
 from PIL import Image, ExifTags
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
-from api_models import SearchResponse, SearchInfoResponse, ExifResponse, SubmitSearchResponse, JobStatusResponse, RecentJobsResponse, JobStatus
+from api_models import (
+    ExifResponse,
+    JobStatus,
+    JobStatusResponse,
+    PhashCompareRequest,
+    PhashCompareResponse,
+    PhashGenerateResponse,
+    RecentJobsResponse,
+    SearchInfoResponse,
+    SearchResponse,
+    SubmitSearchResponse,
+)
 from api_serialization import match_output_to_response
 from image_file_provider import ImageFileProvider
 from image_utils import imread_unicode
@@ -139,9 +151,78 @@ def _get_taken_at(exif_data: dict) -> str:
     return exif_data.get("DateTimeOriginal", "") or exif_data.get("DateTime", "") or ""
 
 
+def _parse_phash_string(phash_value: str) -> imagehash.ImageHash:
+    normalized = phash_value.strip().lower()
+    if not normalized:
+        raise HTTPException(status_code=400, detail="pHash value cannot be empty")
+
+    try:
+        return imagehash.hex_to_hash(normalized)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="invalid pHash string format") from exc
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.post("/phash/generate", response_model=PhashGenerateResponse)
+async def generate_phash(image: UploadFile = File(...)) -> PhashGenerateResponse:
+    """Generate perceptual hash string from uploaded image."""
+    config = _load_config()
+    phash_config = config.get("phash", {})
+    hash_size = phash_config.get("hash_size", 10)
+    threshold = phash_config.get("threshold", 12)
+
+    suffix = os.path.splitext(image.filename or "query.jpg")[1]
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
+        temp_file.write(await image.read())
+        input_path = temp_file.name
+
+    try:
+        matcher = PerceptualHashMatcher(
+            hash_size=hash_size,
+            threshold=threshold,
+            sqlite_cache=None,
+        )
+        phash = await asyncio.to_thread(matcher.compute_hash, input_path)
+
+        if phash is None:
+            raise HTTPException(status_code=400, detail="could not compute pHash for input image")
+
+        return PhashGenerateResponse(phash=str(phash), hash_size=hash_size)
+    finally:
+        try:
+            os.remove(input_path)
+        except OSError:
+            pass
+
+
+@app.post("/phash/compare", response_model=PhashCompareResponse)
+def compare_phash(payload: PhashCompareRequest) -> PhashCompareResponse:
+    """Compare two perceptual hash strings and return match information."""
+    hash_1 = _parse_phash_string(payload.phash_1)
+    hash_2 = _parse_phash_string(payload.phash_2)
+
+    if hash_1.hash.shape != hash_2.hash.shape:
+        raise HTTPException(status_code=400, detail="both pHash strings must have the same hash size")
+
+    hash_size = int(hash_1.hash.shape[0])
+    default_threshold = _load_config().get("phash", {}).get("threshold", 12)
+    threshold = payload.threshold if payload.threshold is not None else default_threshold
+
+    matcher = PerceptualHashMatcher(hash_size=hash_size, threshold=threshold)
+    distance = int(matcher.compare_hashes(hash_1, hash_2))
+    score = matcher.calculate_match_score(distance)
+
+    return PhashCompareResponse(
+        hash_size=hash_size,
+        distance=distance,
+        score=score,
+        threshold=threshold,
+        is_match=matcher.is_match(distance),
+    )
 
 
 @app.post("/search/submit", response_model=SubmitSearchResponse)
